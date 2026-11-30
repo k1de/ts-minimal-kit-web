@@ -32,7 +32,7 @@ export const compressors = {
 
 export const compressibleTypes = new Set([
     '.html', '.htm', '.css',
-    '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.json',
+    '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.json', '.map', '.webmanifest',
     '.svg', '.xml', '.md', '.csv', '.yaml', '.yml',
     '.txt', '.ini', '.conf', '.cfg',
 ]);
@@ -43,4 +43,18 @@ export function getEncoding(req: IncomingMessage): keyof typeof compressors | nu
     if (accept.includes('gzip')) return 'gzip';
     if (accept.includes('deflate')) return 'deflate';
     return null;
+}
+
+/** Vary for a compressible response: merges values already set (e.g. `Origin` from a hook), adds Accept-Encoding; `*` wins */
+export function varyWithEncoding(...values: (number | string | string[] | undefined)[]): string {
+    const names = new Map<string, string>(); // lowercase -> as given (header names are case-insensitive)
+    for (const value of values.flat()) {
+        for (const token of String(value ?? '').split(',')) {
+            const name = token.trim();
+            if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+        }
+    }
+    if (names.has('*')) return '*';
+    if (!names.has('accept-encoding')) names.set('accept-encoding', 'Accept-Encoding');
+    return [...names.values()].join(', ');
 }

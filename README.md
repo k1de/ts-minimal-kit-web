@@ -32,6 +32,7 @@ ts-minimal-kit-web/
 ├── dist/              # Compiled server (created automatically)
 ├── .gitignore         # Ignored files
 ├── package.json       # Project settings
+├── tsconfig.json      # Editor root (references server/client)
 ├── tsconfig.server.json  # Server TypeScript config
 ├── tsconfig.client.json  # Client TypeScript config
 ├── EXAMPLES.md        # Component examples
@@ -99,7 +100,7 @@ npm run start        # Run server only
 npm run clean        # Clean artifacts
 npm run build:start:showcase  # Build and run showcase
 
-# CLI options: --port (-p), --public (-d)
+# CLI options: --port (-p), --host (-h), --public (-d); env: PORT, HOST, PUBLIC_DIR
 # node dist/app.js --port 4000 --public ./my-public
 ```
 
@@ -114,11 +115,11 @@ npm run build:start:showcase  # Build and run showcase
 -   Response compression (br/gzip/deflate, tunable levels)
 -   Bearer and Basic Auth
 -   SSE streaming
--   SPA support
 
 ### Client
 
 -   Component-based UI framework
+-   SPA hash routing
 -   Dark/light theme support
 -   Multiple layouts (nav, sidebar)
 -   REST API client
@@ -136,13 +137,19 @@ Progress: spinners.
 
 ## TypeScript Update
 
-**Recommendation:** Update TypeScript to the latest version:
+`typescript` and `@types/node` are listed as `*` (latest); installed versions are pinned only by your local lockfile.
+
+**Recommendation:** Update to the latest versions, keeping `*`:
 
 ```bash
-npm install -D typescript@latest @types/node@latest
+npm update typescript @types/node
 ```
 
-This will install the current stable version of TypeScript in your project and write it to package.json.
+To record them in package.json instead (as `^x.y.z` ranges): `npm install -D typescript@latest @types/node@latest`.
+
+`@types/node` follows the newest Node.js major; on an older runtime install the matching one, e.g. `npm install -D @types/node@22`.
+
+**TypeScript 7+** is a native compiler: it installs via platform-specific optional dependencies (don't use `--omit=optional`) and has no stable JS compiler API (the classic `ts.*` API is gone), so tools like ts-node or typescript-eslint need TypeScript 5.x/6.x.
 
 **Check current version:**
 
@@ -155,16 +162,17 @@ npx tsc --version
 ### Server (`tsconfig.server.json`)
 
 -   Target: ESNext with Node.js types
+-   Module: NodeNext (ESM)
 -   Strict mode enabled
 -   Source maps for debugging
 -   Declaration files generation
 
 ### Client (`tsconfig.client.json`)
 
--   Target: ESNext with DOM library
+-   Target: ESNext with DOM library (no Node.js types)
 -   Strict mode enabled
--   Module: ESNext
--   Optimized for browser
+-   Module: NodeNext (native ESM in the browser, no bundler: relative imports need `.js`)
+-   Comments removed, no source maps
 
 ## License
 

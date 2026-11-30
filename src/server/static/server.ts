@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 import { join, extname, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { api } from './api.js';
-import { compressors, compressibleTypes, getEncoding } from './compress.js';
+import { compressors, compressibleTypes, getEncoding, varyWithEncoding } from './compress.js';
 
 // CLI arguments (highest priority)
 const { values: args } = parseArgs({
@@ -32,21 +32,73 @@ const hooks = {
 
 // MIME types
 const mimeTypes: Record<string, string> = {
+    // Text
     '.html': 'text/html',
+    '.htm': 'text/html',
     '.css': 'text/css',
     '.js': 'application/javascript',
+    '.mjs': 'application/javascript',
+    '.cjs': 'application/javascript',
     '.json': 'application/json',
+    '.map': 'application/json',
+    '.webmanifest': 'application/manifest+json',
+    // Plain-text formats can't declare their own charset (unlike HTML/CSS), so declare UTF-8
+    '.txt': 'text/plain; charset=utf-8',
+    '.md': 'text/markdown; charset=utf-8',
+    '.csv': 'text/csv; charset=utf-8',
+    '.xml': 'application/xml',
+    '.yaml': 'application/yaml',
+    '.yml': 'application/yaml',
+    // Images
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.avif': 'image/avif',
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon',
+    // Fonts
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+    // Media
+    '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav',
+    '.ogg': 'audio/ogg',
+    '.mp4': 'video/mp4',
+    '.webm': 'video/webm',
+    // Other
+    '.wasm': 'application/wasm',
 };
+
+// Chars the URL parser percent-encodes in a path (WHATWG path percent-encode set):
+// controls, space, " # < > ? ^ ` { }, DEL and every non-ASCII byte
+const PATH_ENCODED = /[\x00-\x20"#<>?^`{}\x7F-\xFF]/;
+
+// Decode %-escapes for the file lookup only if the parser itself could have produced them (uppercase hex,
+// chars from PATH_ENCODED): then every file has a single spelling, the one before hooks see in url.pathname;
+// any other escape (`%61dmin`, `%2F`, `%2B`, lowercase `%d0`...) or a stray '%' (`100%.txt`) keeps the path as is
+function decodePath(pathname: string): string {
+    const escapes = pathname.match(/%[0-9A-Fa-f]{2}/g) ?? [];
+    const canonical = escapes.every(
+        (escape) => escape === escape.toUpperCase() && PATH_ENCODED.test(String.fromCharCode(parseInt(escape.slice(1), 16)))
+    );
+    if (!canonical) {
+        return pathname;
+    }
+    try {
+        return decodeURIComponent(pathname);
+    } catch {
+        return pathname;
+    }
+}
 
 // Serve static files
 async function serveStatic(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     try {
+        let pathname = decodePath(url.pathname);
+
         // Serve index.html for directory roots
-        let pathname = url.pathname;
         if (pathname.endsWith('/')) {
             pathname += 'index.html';
         }
@@ -60,28 +112,45 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, url: URL):
             return;
         }
 
-        const ext = extname(filePath);
+        const ext = extname(filePath).toLowerCase(); // `PHOTO.JPG` is a .jpg too
         const contentType = mimeTypes[ext] || 'application/octet-stream';
         let content: Buffer = await fs.readFile(filePath);
 
-        // Compress if supported
-        const encoding = compressibleTypes.has(ext) ? getEncoding(req) : null;
+        // Compress if supported (body then depends on Accept-Encoding, so caches must key on it)
+        const compressible = compressibleTypes.has(ext);
+        const encoding = compressible ? getEncoding(req) : null;
+        const headers: Record<string, string> = { 'Content-Type': contentType };
+        if (compressible) {
+            headers['Vary'] = varyWithEncoding(res.getHeader('Vary'));
+        }
         if (encoding) {
             content = await compressors[encoding](content);
-            res.writeHead(200, { 'Content-Type': contentType, 'Content-Encoding': encoding });
-        } else {
-            res.writeHead(200, { 'Content-Type': contentType });
+            headers['Content-Encoding'] = encoding;
         }
+        res.writeHead(200, headers);
         res.end(content);
-    } catch (err) {
-        // Return proper 404 for missing files
+    } catch {
+        // Return proper 404 for missing (or unreadable) files
         res.writeHead(404, { 'Content-Type': 'text/plain' });
         res.end('404 Not Found');
     }
 }
 
-// Helper function for safe execution Hooks
-async function runHooks(hooks: HookFn[], req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+// API request: `/api`, `/api/*` or a registered route under the `/api` prefix (e.g. `/apiv2/x`);
+// unregistered paths like `/apix.html` stay static
+function isApiPath(pathname: string): boolean {
+    return pathname === '/api' || pathname.startsWith('/api/') || (pathname.startsWith('/api') && api.has(pathname));
+}
+
+// Run hooks safely (never throws)
+// stopOnError: a throwing hook stops the chain and false is returned
+async function runHooks(
+    hooks: HookFn[],
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    stopOnError: boolean = false
+): Promise<boolean> {
     for (const hook of hooks) {
         try {
             await hook(req, res, url);
@@ -89,32 +158,74 @@ async function runHooks(hooks: HookFn[], req: IncomingMessage, res: ServerRespon
             if (process.env.DEBUG) {
                 console.error('Hook error:', err);
             }
+            if (stopOnError) {
+                return false;
+            }
         }
     }
+    return true;
+}
+
+// Respond 500 (JSON for API, text otherwise); a response already underway can't change its status,
+// so it is aborted for the client to see the failure (after hooks see statusCode 500)
+function sendServerError(res: ServerResponse, isApi: boolean): void {
+    if (res.writableEnded) {
+        return;
+    }
+    if (!res.headersSent) {
+        try {
+            if (isApi) {
+                api.json(res, { error: 'INTERNAL SERVER ERROR' }, 500);
+            } else {
+                res.writeHead(500, { 'Content-Type': 'text/plain' });
+                res.end('500 Internal Server Error');
+            }
+            return;
+        } catch {
+            // e.g. an invalid statusMessage left by a hook: abort below
+        }
+    }
+    res.statusCode = 500;
+    res.destroy();
 }
 
 // Create HTTP server
 const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    // Unparsable URL (e.g. malformed Host header): 400 before any hook
+    let url: URL;
     try {
-        const url = new URL(req.url || '/', `http://${req.headers.host}`);
+        url = new URL(req.url || '/', `http://${req.headers.host}`);
+    } catch (err) {
+        // Client error, not a server one: logged like hook/route errors
+        if (process.env.DEBUG) {
+            console.error('Bad request:', err);
+        }
+        res.writeHead(400, { 'Content-Type': 'text/plain' });
+        res.end('400 Bad Request');
+        return;
+    }
 
-        // Before hooks
-        await runHooks(hooks.before, req, res, url);
+    try {
+        // Before hooks (a throwing hook fails the request with 500, never lets it through)
+        const passed = await runHooks(hooks.before, req, res, url, true);
 
-        // Main logic
-        if (res.writable && !res.headersSent) {
-            if (url.pathname.startsWith('/api')) {
+        if (!passed) {
+            sendServerError(res, isApiPath(url.pathname));
+        } else if (res.writable && !res.headersSent) {
+            // Main logic (routed after hooks, which may rewrite url.pathname)
+            if (isApiPath(url.pathname)) {
                 await api.handle(req, res, url);
             } else {
                 await serveStatic(req, res, url);
             }
         }
-
-        // After hooks (always run for logging/metrics)
-        await runHooks(hooks.after, req, res, url);
     } catch (err) {
         console.error('Server error:', err);
+        sendServerError(res, isApiPath(url.pathname));
     }
+
+    // After hooks (always run once the URL is parsed, for logging/metrics)
+    await runHooks(hooks.after, req, res, url);
 });
 
 // Start server
@@ -148,6 +259,8 @@ process.on('SIGTERM', () => {
         console.log('Server closed');
         process.exit(0);
     });
+    // SSE streams never end by themselves and would keep close() waiting forever
+    api.closeStreams();
 });
 
 export { server, hooks };

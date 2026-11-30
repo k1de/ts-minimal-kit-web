@@ -6,9 +6,13 @@
         "outDir": "./public",
 
         // Environment Settings
-        "lib": ["ESNext", "DOM"],
+        // lib and types are explicit so TS 5.x and 6+ agree (since TS 6, DOM includes DOM.Iterable
+        // and @types aren't auto-included); browser code gets no Node.js globals
+        "lib": ["ESNext", "DOM", "DOM.Iterable"],
+        "types": [],
         "target": "esnext",
-        "module": "esnext",
+        // nodenext emits ESM because package.json has "type": "module"
+        "module": "nodenext",
 
         // Output Options
         "sourceMap": false,
@@ -16,7 +20,8 @@
         "noEmitOnError": true,
 
         // Module Resolution
-        "moduleResolution": "bundler",
+        // No bundler: the browser loads ESM as-is, so imports must keep their .js extension
+        "moduleResolution": "nodenext",
         "allowSyntheticDefaultImports": true,
         "esModuleInterop": true,
 
@@ -40,6 +45,8 @@
         "skipLibCheck": true,
         "forceConsistentCasingInFileNames": true,
         "isolatedModules": true,
+        // Files without import/export stay global scripts (nodenext would treat them as modules)
+        "moduleDetection": "legacy",
 
         // Modern Features
         "useDefineForClassFields": true,

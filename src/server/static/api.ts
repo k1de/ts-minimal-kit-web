@@ -1,7 +1,7 @@
 // api.ts - Minimal API Router (static file)
 
 import { IncomingMessage, ServerResponse } from 'node:http';
-import { compressors, getEncoding } from './compress.js';
+import { compressors, getEncoding, varyWithEncoding } from './compress.js';
 
 type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => void | Promise<void>;
 
@@ -48,6 +48,7 @@ class RateLimiter {
  */
 export class ApiRouter {
     private routes: Route[] = [];
+    private streams = new Set<ServerResponse>(); // Open SSE responses
     public limiter = new RateLimiter();
 
     /**
@@ -88,14 +89,29 @@ export class ApiRouter {
     }
 
     /**
+     * Check if a route is registered for path (any method)
+     */
+    has(path: string): boolean {
+        return this.routes.some((route) => route.path === path);
+    }
+
+    /**
      * Parse JSON body
      */
     async parseBody<T = unknown>(req: IncomingMessage): Promise<T> {
         return new Promise<T>((resolve, reject) => {
-            let body = '';
-            req.on('data', (chunk) => (body += chunk.toString()));
+            // Body already read (by a hook or a previous call): 'end' won't fire again
+            if (req.readableEnded) {
+                reject(new Error('Request body already consumed'));
+                return;
+            }
+            // Collect raw bytes and decode once: multi-byte chars may be split across chunks
+            const chunks: Buffer[] = [];
+            req.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk));
+            req.on('error', reject); // aborted request: settle instead of hanging
             req.on('end', () => {
                 try {
+                    const body = Buffer.concat(chunks).toString('utf8');
                     resolve(body ? JSON.parse(body) : {});
                 } catch (error) {
                     reject(error);
@@ -105,7 +121,7 @@ export class ApiRouter {
     }
 
     /**
-     * Required query parameters. If any missing — respond 400 {error:'<names> required'} and return null.
+     * Required query parameters; if any missing — respond 400 {error:'<names> required'} and return null
      * Handler side: const q = api.requireQuery(res, url, 'a', 'b'); if (!q) return; // q.a, q.b
      */
     requireQuery<K extends string>(res: ServerResponse, url: URL, ...names: K[]): Record<K, string> | null {
@@ -131,16 +147,22 @@ export class ApiRouter {
      */
     async jsonZip(req: IncomingMessage, res: ServerResponse, data?: object | string, status: number = 200, headers?: Record<string, string>): Promise<void> {
         const normalizedData = this.normalizeData(data);
-        const encoding = getEncoding(req);
+        const encoding = normalizedData ? getEncoding(req) : null;
+        const body = encoding && normalizedData ? await compressors[encoding](Buffer.from(normalizedData)) : normalizedData;
 
-        if (encoding && normalizedData) {
-            const compressed = await compressors[encoding](Buffer.from(normalizedData));
-            res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Encoding': encoding, ...headers });
-            res.end(compressed);
-        } else {
-            res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
-            res.end(normalizedData);
+        const responseHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (encoding) responseHeaders['Content-Encoding'] = encoding;
+        // Caller headers override the defaults, except Vary (any case): body depends on Accept-Encoding,
+        // so Vary merges it with the caller's and a hook's values
+        let callerVary: string | undefined;
+        for (const [name, value] of Object.entries(headers ?? {})) {
+            if (name.toLowerCase() === 'vary') callerVary = value;
+            else responseHeaders[name] = value;
         }
+        responseHeaders['Vary'] = varyWithEncoding(res.getHeader('Vary'), callerVary);
+
+        res.writeHead(status, responseHeaders);
+        res.end(body);
     }
 
     /**
@@ -151,7 +173,10 @@ export class ApiRouter {
         if (!auth || !auth.startsWith('Basic ')) return null;
 
         const credentials = Buffer.from(auth.slice(6), 'base64').toString();
-        const [user = '', password = ''] = credentials.split(':');
+        // Split at the first colon only: the password may contain ':' (RFC 7617)
+        const colon = credentials.indexOf(':');
+        const user = colon === -1 ? credentials : credentials.slice(0, colon);
+        const password = colon === -1 ? '' : credentials.slice(colon + 1);
 
         return { user, password };
     }
@@ -193,6 +218,10 @@ export class ApiRouter {
             'Connection': 'keep-alive',
         });
 
+        // Track while open, so shutdown can close it (see closeStreams)
+        this.streams.add(res);
+        res.on('close', () => this.streams.delete(res));
+
         return {
             send: (event: string, data: object | string, id?: string): void => {
                 if (!res.writable) return;
@@ -212,6 +241,14 @@ export class ApiRouter {
     }
 
     /**
+     * Close all open SSE connections (streams never end by themselves, so graceful shutdown would wait forever)
+     * Closed outright: a client that stopped reading would never let a graceful end finish; EventSource reconnects
+     */
+    closeStreams(): void {
+        for (const res of this.streams) res.destroy();
+    }
+
+    /**
      * Handle request
      */
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -225,6 +262,8 @@ export class ApiRouter {
                 try {
                     await route.handler(req, res, url);
                 } catch (error) {
+                    // Response already underway: rethrow so the server logs the real error and aborts it
+                    if (res.headersSent) throw error;
                     this.json(res, { error: 'INTERNAL SERVER ERROR' }, 500);
                     if (process.env.DEBUG) {
                         console.error('Route error:', error);

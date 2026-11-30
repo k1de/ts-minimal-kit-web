@@ -192,7 +192,11 @@ api.get('/api/events', (req, res, url) => {
 
 ## Server Hooks
 
-Hooks run before/after request processing. They also receive `(req, res, url)`:
+Hooks run before/after request processing. They also receive `(req, res, url)`. Routing happens after before hooks, so a hook may rewrite `url.pathname`.
+
+-   A before hook that throws stops the chain and fails the request with 500 (JSON for API paths: `/api`, `/api/*` or a registered route starting with `/api`) instead of letting it through; if the hook already started (but not finished) a response, that response is aborted.
+-   After hooks always run, except for requests with an unparsable URL: those get 400 and no hook runs.
+-   Path guards: on case-insensitive file systems (macOS, Windows) `/Admin/x` serves the same file as `/admin/x`, so compare `url.pathname.toLowerCase()`; keep guarded directory names ASCII (macOS also matches Unicode-normalized variants).
 
 ```typescript
 import { hooks } from './static/server.js';
@@ -216,7 +220,7 @@ hooks.before.push((req, res, url) => {
     }
 });
 
-// After hook - metrics (always runs)
+// After hook - metrics (runs for every parsed request)
 hooks.after.push((req, res, url) => {
     console.log(`Response sent: ${res.statusCode}`);
 });
@@ -647,7 +651,7 @@ this.table(
     ],
     {
         headers: ['Name', 'Email', 'Status'],
-        id: 'users-table',
+        id: 'users', // Creates: users (wrapper), users-table, users-table-body
     }
 );
 

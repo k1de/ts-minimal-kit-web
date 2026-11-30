@@ -3,11 +3,11 @@
 /**
  * MINIMAL UI FRAMEWORK
  *
- * Lightweight TypeScript UI framework with zero dependencies.
- * All components support onclick handlers via BaseOptions.
- * Methods return HTML strings for efficient rendering.
+ * Lightweight TypeScript UI framework with zero dependencies
+ * All components support onclick handlers via BaseOptions
+ * Methods return HTML strings for efficient rendering
  *
- * Usage: Extend ClientApp and override start() method.
+ * Usage: Extend ClientApp and override start() method
  */
 
 // ========================================
@@ -118,6 +118,7 @@ type UtilityClass =
     | 'shadow-l'
     // Component-Specific
     | 'accordion-compact'
+    | 'nav-compact'
     | 'sidebar-compact'
     | 'table-fit'
     | 'table-center'
@@ -139,7 +140,7 @@ type StyleObject = Partial<{
 /** Style options as string or object */
 type StyleOptions = string | StyleObject | undefined;
 
-/** Generic event handler with element and event type parameters */
+/** Generic event handler; el is the element the handler is bound to (radioGroup: the changed radio) */
 type EventHandler<T extends HTMLElement = HTMLElement, E extends Event = Event> = (el: T, e: E) => void;
 
 /** Form input element types */
@@ -403,8 +404,8 @@ interface ToastOptions {
 /**
  * Minimal App Skeleton
  *
- * Base class for building web applications with a consistent UI framework.
- * Extend this class and override the start() method to build your app.
+ * Base class for building web applications with a consistent UI framework
+ * Extend this class and override the start() method to build your app
  */
 class ClientApp {
     // ========================================
@@ -419,6 +420,9 @@ class ClientApp {
     private overlayContainer: HTMLElement;
     private sidebarContainer: HTMLElement;
     private toastContainer: HTMLElement;
+
+    /** Attributes where an empty value differs from none: alt="" marks a decorative image, value="" an empty choice */
+    private static readonly emptyValueAttrs = new Set(['alt', 'value']);
 
     // State
     private dropdownInitialized = false;
@@ -476,8 +480,9 @@ class ClientApp {
         if (!element) return;
 
         element.addEventListener(event, (e) => {
+            // currentTarget: the bound element, not a clicked child (e.target)
+            const el = e.currentTarget as T;
             // Only prevent default for links and form elements
-            const el = e.target as T;
             const tagName = el.tagName.toLowerCase();
             if (tagName === 'a' || tagName === 'button' || tagName === 'form') {
                 e.preventDefault();
@@ -521,20 +526,25 @@ class ClientApp {
         // Handle BaseOptions case (convert className to class, exclude onclick)
         const processedAttrs: Record<string, any> = { ...options };
 
-        // mainClass join with className
-        if ('className' in processedAttrs) {
-            processedAttrs.class = mainClass ? `${mainClass} ${processedAttrs.className}` : processedAttrs.className;
-            delete processedAttrs.className;
-        } else if (mainClass) {
-            processedAttrs.class = mainClass;
-        }
+        // mainClass join with className (empty className, e.g. from [false && 'x'], adds nothing)
+        const className = [mainClass, processedAttrs.className].filter(Boolean).join(' ');
+        delete processedAttrs.className;
+        if (className) processedAttrs.class = className;
         // Remove onclick from attributes if present
         if ('onclick' in processedAttrs) {
             delete processedAttrs.onclick;
         }
 
         const result = Object.entries(processedAttrs)
-            .filter(([_key, value]) => value !== undefined && value !== null && value !== '')
+            // Skip absent values and unprocessed handlers (a function is never a valid attribute value);
+            // '' means absent too (e.g. `disabled: ''` stays off), except where an empty value differs from none
+            .filter(
+                ([key, value]) =>
+                    value !== undefined &&
+                    value !== null &&
+                    typeof value !== 'function' &&
+                    (value !== '' || ClientApp.emptyValueAttrs.has(key))
+            )
             .map(([key, value]) => {
                 if (value === true) return key; // for checked, selected, disabled etc.
                 if (value === false) return ''; // skip false attributes
@@ -1043,7 +1053,8 @@ class ClientApp {
         const wrapperId = id || this.generateId('table');
         const tableId = `${wrapperId}-table`;
 
-        // onclick goes to table
+        // onclick goes to table (bound to its predictable id)
+        normalizedOptions.id = tableId;
         this.processEvent(normalizedOptions, 'table', 'onclick', 'click');
 
         // Normalize rows to string[][]
@@ -1066,12 +1077,12 @@ class ClientApp {
             .join('');
 
         // Wrapper: id + table-wrapper class
-        // Table: className, style + table class
+        // Table: <id>-table, className, style + table class
         const tableAttrs = this.buildAttrs(normalizedOptions, 'table');
 
         return `
             <div id="${wrapperId}" class="table-wrapper">
-                <table${tableAttrs} id="${tableId}">
+                <table${tableAttrs}>
                     ${colgroup}
                     ${headers ? `<thead><tr>${headerRow}</tr></thead>` : ''}
                     <tbody id="${tableId}-body">${bodyRows}</tbody>
@@ -1082,12 +1093,25 @@ class ClientApp {
 
     /** Create tabs */
     tabs(items: TabItem[], options?: TabsOptions): string {
-        const { gap = 'none', tab, panel, ...baseOptions } = options || ({} as TabsOptions);
+        const {
+            gap = 'none',
+            tab,
+            panel,
+            activeIndex: initialIndex = 0,
+            onchange,
+            ...baseOptions
+        } = options || ({} as TabsOptions);
         const normalizedOptions = this.normalizeOptions(baseOptions);
         if (!normalizedOptions.id) normalizedOptions.id = this.generateId('tabs');
+        // Only the tabs' own change event, not native ones bubbling up from inputs inside panels
+        if (onchange) {
+            normalizedOptions.onchange = (el: HTMLDivElement, e: Event) => {
+                if (e.target === el) onchange(el, e);
+            };
+        }
         this.processEvent(normalizedOptions, 'tabs', 'onclick', 'click');
         this.processEvent(normalizedOptions, 'tabs', 'onchange', 'change');
-        const activeIndex = Math.max(0, Math.min(options?.activeIndex ?? 0, items.length - 1));
+        const activeIndex = Math.max(0, Math.min(initialIndex, items.length - 1));
 
         // Tab and panel options with defaults
         const tabPadding = tab?.padding ?? 's';
@@ -1179,7 +1203,7 @@ class ClientApp {
         const inputId = `${normalizedOptions.id}-input`;
         const inputOptions: CheckInputBaseOptions = { id: inputId, onchange };
         this.processEvent(inputOptions, 'checkbox', 'onchange', 'change');
-        const containerAttrs = this.buildAttrs(normalizedOptions);
+        const containerAttrs = this.buildAttrs(normalizedOptions, 'checkbox');
         const inputAttrs = this.buildAttrs({
             type: 'checkbox',
             id: inputId,
@@ -1187,7 +1211,7 @@ class ClientApp {
         });
 
         return `
-            <div class="checkbox"${containerAttrs}>
+            <div${containerAttrs}>
                 <input${inputAttrs}>
                 <label for="${inputId}">${label}</label>
             </div>
@@ -1209,8 +1233,12 @@ class ClientApp {
 
     /** Create a radio button group */
     radioGroup(options: RadioGroupOptions): string {
-        const { name, options: radioOptions, selected, ...baseOptions } = options;
+        const { name, options: radioOptions, selected, onchange, ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions(baseOptions);
+        // Bound to the container, but el is the changed radio (HTMLInputElement)
+        if (onchange) {
+            normalizedOptions.onchange = (_el: HTMLDivElement, e: Event) => onchange(e.target as HTMLInputElement, e);
+        }
         this.processEvent(normalizedOptions, 'radio', 'onchange', 'change');
         const containerAttrs = this.buildAttrs(normalizedOptions);
 
@@ -1326,11 +1354,12 @@ class ClientApp {
         }, 0);
 
         const menuItems = items
-            .map((itemOptions, index) => {
+            .map((item, index) => {
+                const { text, ...itemOptions } = item;
                 const normalizedItemOptions = this.normalizeOptions(itemOptions);
                 normalizedItemOptions.id ??= `${menuId}-item-${index}`;
                 const itemAttrs = this.buildAttrs(normalizedItemOptions, 'dropdown-item');
-                return `<div${itemAttrs}>${normalizedItemOptions.text}</div>`;
+                return `<div${itemAttrs}>${text}</div>`;
             })
             .join('');
 
@@ -1408,7 +1437,7 @@ class ClientApp {
         return `${prefix}-${++this.elementIdCounter}`;
     }
 
-    /** Escape text for safe insertion into HTML (content and attribute values). */
+    /** Escape text for safe insertion into HTML (content and attribute values) */
     escapeHtml(value: string): string {
         return value
             .replace(/&/g, '&amp;')
@@ -1509,7 +1538,7 @@ class ClientApp {
                     .filter(([_, v]) => v !== undefined && v !== null && v !== false && v === v)
                     .map(([k, v]) => [k, String(v)])
             ).toString();
-            if (query) url += '?' + query;
+            if (query) url += (url.includes('?') ? '&' : '?') + query;
         }
 
         const options: RequestInit = {

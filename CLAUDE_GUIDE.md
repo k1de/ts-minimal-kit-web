@@ -103,21 +103,17 @@ this.get('loader')?.remove();
 // Nested components use predictable IDs
 this.dropdown('Menu', items, { id: 'my-dropdown' });
 // Creates: my-dropdown, my-dropdown-btn, my-dropdown-menu
+this.table(rows, { id: 'users' });
+// Creates: users (wrapper), users-table, users-table-body
 ```
 
 ### 4. Utility Classes
 
 ```typescript
 // Type-safe autocomplete
-{
-    className: 'flex';
-} // Single
-{
-    className: ['flex', 'gap-m'];
-} // Multiple
-{
-    className: [isActive && 'opacity-50'];
-} // Conditional (false/null/undefined filtered)
+this.div(content, { className: 'flex' }); // Single
+this.div(content, { className: ['flex', 'gap-m'] }); // Multiple
+this.div(content, { className: [isActive && 'opacity-50'] }); // Conditional (false/null/undefined filtered)
 ```
 
 ### 5. Styling
@@ -197,8 +193,7 @@ this.updateHtml('id', this.div(this.escapeHtml(externalName)));
 ## Async Patterns
 
 ```typescript
-// 1. Placeholder with ID
-// 1. Empty container
+// 1. Empty placeholder with ID
 this.append(this.div('', { id: 'content' }));
 
 // 2. Show spinner
