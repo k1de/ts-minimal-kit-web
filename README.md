@@ -24,7 +24,7 @@ ts-minimal-kit-web/
 │   └── client/        # Client-side code
 │       ├── index.ts   # Client entry point
 │       ├── SHOWCASE.ts  # demonstration of features
-│       └── static/    # UI framework
+│       └── static/    # UI framework (+ opt-in sounds)
 ├── public/            # Static files & compiled client
 │   ├── index.html     # Main HTML
 │   ├── styles.css     # Base styles
@@ -121,6 +121,7 @@ npm run build:start:showcase  # Build and run showcase
 -   Component-based UI framework
 -   SPA hash routing
 -   Dark/light theme support
+-   UI sounds (opt-in, no audio files)
 -   Multiple layouts (nav, sidebar)
 -   REST API client
 -   Full TypeScript definitions

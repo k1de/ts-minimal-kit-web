@@ -747,6 +747,24 @@ this.getTheme();              // Get current theme
 this.on('button-id', 'click', (e) => console.log('Clicked'));
 ```
 
+## UI Sounds
+
+UI sounds are opt-in (`client.js` doesn't import `sound.js`) and synthesized with Web Audio, no audio files needed. Browsers block audio until the user interacts with the page: earlier calls are skipped, not queued, and `sound()` never throws:
+
+```typescript
+import { createSound } from './static/sound.js';
+
+class App extends ClientApp {
+    readonly sound = createSound(); // Once per app: sounds are rendered on first call and cached
+}
+
+// In App methods (e.g. click handlers)
+this.sound(); // Default type, short
+this.sound({ type: 'success' }); // Same types as toast/alert
+this.sound({ type: 'danger', long: true }); // Longer variant
+this.sound.enabled = !this.sound.enabled; // Mute toggle (persists to localStorage)
+```
+
 ## Important Notes
 
 -   **Handler Signature (v1.1.0+)**: All API handlers and hooks receive `(req, res, url)`

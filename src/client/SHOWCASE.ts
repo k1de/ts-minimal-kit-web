@@ -2,8 +2,11 @@
 
 import { ClientApp } from './static/client.js';
 import type { FlexDirection, Spacing } from './static/client.js';
+import { createSound } from './static/sound.js';
 
 class ShowcaseApp extends ClientApp {
+    readonly sound = createSound();
+
     override start(): void {
 
         //Title
@@ -919,6 +922,13 @@ className: ['justify-center']          // Button group`,
                     this.button('Danger + Permanent', {
                         onclick: () => this.toast('Error! (double click to close)', { type: 'danger', duration: 0 }),
                         type: 'danger',
+                    }),
+                    this.button('Success + Sound', {
+                        onclick: () => {
+                            this.toast('Success!', { type: 'success' });
+                            this.sound({ type: 'success', long: true });
+                        },
+                        type: 'success',
                     }),
                 ])
             )
