@@ -1202,12 +1202,13 @@ class ClientApp {
                 const baseClass = isActive ? 'tab active' : 'tab';
                 const paddingClass = tabPadding === 'none' ? '' : `p-${tabPadding}`;
                 const combinedClass = [baseClass, paddingClass, tabOptions.className].filter(Boolean).join(' ');
+                // A button, not <a href="#">: a click before the handler is bound must not navigate to an empty hash
                 const tabAttrs = this.buildAttrs({
-                    href: '#',
+                    type: 'button',
                     className: combinedClass,
                     style: tabOptions.style,
                 });
-                return `<a${tabAttrs}>${item.label}</a>`;
+                return `<button${tabAttrs}>${item.label}</button>`;
             })
             .join('');
 

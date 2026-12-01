@@ -464,6 +464,7 @@ this.card(
 );
 
 // Tabs (activeIndex: 0 by default, here "Tab 2" is active)
+// Tab headers are <button class="tab">: style them via .tab / .tab.active, not by tag
 this.tabs(
     [
         { label: 'Tab 1', content: 'Content 1' },

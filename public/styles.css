@@ -839,10 +839,15 @@ pre code {
     margin-bottom: 0;
 }
 
+/* Tab headers are buttons: reset the native look */
 .tab {
     color: var(--text-secondary);
-    text-decoration: none;
+    font: inherit;
+    text-align: inherit;
+    background: none;
+    border: 0;
     border-bottom: 2px solid transparent;
+    cursor: pointer;
     transition: var(--transition);
 }
 
