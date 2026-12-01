@@ -281,6 +281,30 @@ this.toggleSidebar(false); // Hide sidebar
 // Just call both methods, layout adjusts automatically!
 ```
 
+### Menu Item States
+
+Menu items (nav and sidebar) take `active` and `type`. `active: true` marks the current page with class `active` and `aria-current="page"`. `type` colors the text (class `nav-item-{type}` or `sidebar-item-{type}`) and takes the same values as toast/alert. The kit doesn't track the URL, so call `nav()`/`sidebar()` again to update the items, e.g. in `onHashChange`. Visibility set by `toggleNav()`/`toggleSidebar()` is kept:
+
+```typescript
+override onHashChange(hash: string) {
+    this.nav({
+        brand: 'App Name',
+        items: [
+            { text: 'Home', active: hash === 'home', onclick: () => this.go('#home') },
+            { text: 'Reports', active: hash === 'reports', type: 'danger', onclick: () => this.go('#reports') },
+            // Text is HTML: e.g. a counter badge (wrap untrusted text in this.escapeHtml)
+            {
+                text: `Inbox ${this.badge('3', { type: 'primary' })}`,
+                active: hash === 'inbox',
+                onclick: () => this.go('#inbox'),
+            },
+        ],
+    });
+    // ...render the page for hash
+    this.get('search')?.focus(); // Focus for the new page, if needed (autofocus works only on first load)
+}
+```
+
 ## Basic HTML Elements
 
 ```typescript
@@ -770,4 +794,5 @@ this.sound.enabled = !this.sound.enabled; // Mute toggle (persists to localStora
 -   **Handler Signature (v1.1.0+)**: All API handlers and hooks receive `(req, res, url)`
 -   **Static Files**: Don't modify files in `static/` directories
 -   **TypeScript**: Separate configs for server (Node.js) and client (Browser)
+-   **Event Handlers**: Bound by element ID right after the current task. If one ID is rendered several times in that task (e.g. a menu built in `start()` and again in `onHashChange`), the last render wins with its handlers. Build only what you insert: an unused variant with the same ID, built later, replaces or removes the handlers of the inserted one.
 -   **XSS**: Element builders interpolate `content` as raw HTML so they can compose. Wrap any untrusted/external text (API data, user input) in `this.escapeHtml(...)` before passing it in.

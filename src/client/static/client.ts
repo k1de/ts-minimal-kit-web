@@ -150,6 +150,9 @@ type TextInputElement = HTMLInputElement | HTMLTextAreaElement;
 /** Normalized attributes (className and style as strings) */
 type NormalizedAttrs = { className?: string; style?: string };
 
+/** Omit that keeps typed members next to an index signature (built-in Omit keeps only the signature) */
+type OmitKeys<T, K extends PropertyKey> = { [P in keyof T as P extends K ? never : P]: T[P] };
+
 // Simple Types
 // ----------------------------------------
 
@@ -159,6 +162,7 @@ type FlexDirection = 'col' | 'row';
 type GridColumns = 2 | 3 | 4 | 5 | 6 | 7 | 8;
 type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 type Layout = 'default' | 'nav' | 'nav-sidebar' | 'sidebar';
+type NavItemType = NotificationType;
 type NotificationType = 'danger' | 'default' | 'primary' | 'success' | 'warning';
 type Spacing = 'l' | 'm' | 'none' | 's';
 type ThemeVariant = 'dark' | 'light';
@@ -217,6 +221,8 @@ interface SelectInputBaseOptions extends StylingOptions {
 /** Navigation item options */
 interface NavItemOptions extends BaseOptions<HTMLAnchorElement> {
     href?: string;
+    active?: boolean; // Current page: class active + aria-current="page"
+    type?: NavItemType;
 }
 
 // Layout Interfaces
@@ -228,7 +234,7 @@ interface NavItem extends NavItemOptions {
 }
 
 /** Navigation bar options */
-interface NavOptions extends Omit<BaseOptions, 'id'> {
+interface NavOptions extends OmitKeys<BaseOptions, 'id'> {
     brand?: string;
     items?: NavItem[];
 }
@@ -240,7 +246,7 @@ interface SidebarSection {
 }
 
 /** Sidebar options */
-interface SidebarOptions extends Omit<BaseOptions, 'id'> {
+interface SidebarOptions extends OmitKeys<BaseOptions, 'id'> {
     brand?: string;
     sections: SidebarSection[];
 }
@@ -429,6 +435,10 @@ class ClientApp {
     private elementIdCounter = 0;
     private hasNav = false;
     private hasSidebar = false;
+    private navVisibilityInitialized = false;
+    /** Latest delayed binding per `${id}:${event}` (see addDelayedEventListener) */
+    private pendingListeners = new Map<string, symbol>();
+    private sidebarVisibilityInitialized = false;
 
     // ========================================
     // CONSTRUCTOR & LIFECYCLE
@@ -498,7 +508,14 @@ class ClientApp {
 
     /** Add event listener with timeout */
     private addDelayedEventListener<T extends HTMLElement = HTMLElement>(id: string, handler: (el: T, e: Event) => void, event: string = 'click'): void {
+        // Latest wins: the element is looked up by id only after the tick, so a same-tick rebuild with the same id
+        // (e.g. nav() in start() and again in onHashChange) would otherwise bind both handlers to the new element
+        const key = `${id}:${event}`;
+        const binding = Symbol();
+        this.pendingListeners.set(key, binding);
         setTimeout(() => {
+            if (this.pendingListeners.get(key) !== binding) return;
+            this.pendingListeners.delete(key);
             const element = this.get(id);
             this.addEventListener<T>(element, handler, event);
         }, 0);
@@ -557,11 +574,14 @@ class ClientApp {
     }
 
     /** Create navigation item HTML */
-    private createNavItem(text: string, options?: NavItemOptions, mainClass?: string): string {
-        const normalizedOptions = this.normalizeOptions(options);
+    private createNavItem(text: string, options: NavItemOptions, mainClass: string): string {
+        const { active, type = 'default', ...baseOptions } = options;
+        const normalizedOptions = this.normalizeOptions(baseOptions);
         this.processEvent(normalizedOptions, 'nav-item', 'onclick', 'click');
         if (!normalizedOptions.href) normalizedOptions.href = '#';
-        const attrs = this.buildAttrs(normalizedOptions, mainClass);
+        if (active) normalizedOptions['aria-current'] = 'page';
+        const typeClass = type === 'default' ? mainClass : `${mainClass} ${mainClass}-${type}`;
+        const attrs = this.buildAttrs(normalizedOptions, active ? `${typeClass} active` : typeClass);
         return `<li><a${attrs}>${text}</a></li>`;
     }
 
@@ -647,7 +667,11 @@ class ClientApp {
         handlerKey: string = 'onclick',
         eventType: string = 'click'
     ): void {
-        if (!options[handlerKey]) return;
+        if (!options[handlerKey]) {
+            // Latest wins (see addDelayedEventListener): a render without this handler cancels a pending binding
+            if (options.id) this.pendingListeners.delete(`${options.id}:${eventType}`);
+            return;
+        }
 
         if (!options.id) {
             options.id = this.generateId(defaultPrefix);
@@ -656,6 +680,13 @@ class ClientApp {
         this.addDelayedEventListener(options.id, options[handlerKey], eventType);
 
         delete options[handlerKey];
+    }
+
+    /** Replace container HTML; keyboard focus stays on the element with the same id (menus are rebuilt on navigation) */
+    private replaceKeepingFocus(container: HTMLElement, html: string): void {
+        const focusedId = container.contains(document.activeElement) ? document.activeElement!.id : '';
+        container.innerHTML = html;
+        if (focusedId) container.querySelector<HTMLElement>(`#${CSS.escape(focusedId)}`)?.focus({ preventScroll: true });
     }
 
     /** Update element content (text or HTML) */
@@ -737,7 +768,7 @@ class ClientApp {
     // LAYOUT
     // ========================================
 
-    /** Create and show navigation bar */
+    /** Create or rebuild navigation bar; shown by the first call unless toggleNav() came first */
     nav(options?: NavOptions): void {
         const { brand, items = [], ...baseOptions } = options || ({} as NavOptions);
         const normalizedOptions = this.normalizeOptions(baseOptions);
@@ -755,18 +786,25 @@ class ClientApp {
         // Apply className and style to nav element
         this.applyStyleToElement(this.navContainer, normalizedOptions, 'nav');
 
-        // Set inner content
-        this.navContainer.innerHTML = `
+        // Set inner content (the menu is replaced, so keep its horizontal scroll)
+        const scrollLeft = this.navContainer.querySelector('.nav-menu')?.scrollLeft ?? 0;
+        const html = `
             <div id="nav-brand" class="nav-brand">${brand || ''}</div>
             <ul class="nav-menu">${navItems}</ul>
         `;
+        this.replaceKeepingFocus(this.navContainer, html);
+        this.navContainer.querySelector('.nav-menu')!.scrollLeft = scrollLeft;
 
-        this.navContainer.hidden = false;
-        this.hasNav = true;
-        this.updateLayout();
+        // Visibility is set once (here or by an earlier toggleNav()): a rebuild, e.g. to mark the current item, keeps it
+        if (!this.navVisibilityInitialized) {
+            this.navVisibilityInitialized = true;
+            this.navContainer.hidden = false;
+            this.hasNav = true;
+            this.updateLayout();
+        }
     }
 
-    /** Create and show sidebar */
+    /** Create or rebuild sidebar; shown by the first call unless toggleSidebar() came first */
     sidebar(options: SidebarOptions): void {
         const { brand, sections, ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions(baseOptions);
@@ -796,15 +834,21 @@ class ClientApp {
         this.applyStyleToElement(this.sidebarContainer, normalizedOptions, 'sidebar');
 
         // Set inner content
-        this.sidebarContainer.innerHTML = `${brand ? `<div id="sidebar-brand" class="sidebar-brand">${brand}</div>` : ''}${content}`;
+        const brandHtml = brand ? `<div id="sidebar-brand" class="sidebar-brand">${brand}</div>` : '';
+        this.replaceKeepingFocus(this.sidebarContainer, `${brandHtml}${content}`);
 
-        this.sidebarContainer.hidden = false;
-        this.hasSidebar = true;
-        this.updateLayout();
+        // Visibility is set once (here or by an earlier toggleSidebar()): a rebuild, e.g. to mark the current item, keeps it
+        if (!this.sidebarVisibilityInitialized) {
+            this.sidebarVisibilityInitialized = true;
+            this.sidebarContainer.hidden = false;
+            this.hasSidebar = true;
+            this.updateLayout();
+        }
     }
 
     /** Toggle navigation bar visibility */
     toggleNav(visible?: boolean): void {
+        this.navVisibilityInitialized = true;
         this.navContainer.hidden = visible !== undefined ? !visible : !this.navContainer.hidden;
         this.hasNav = !this.navContainer.hidden;
         this.updateLayout();
@@ -812,6 +856,7 @@ class ClientApp {
 
     /** Toggle sidebar visibility */
     toggleSidebar(visible?: boolean): void {
+        this.sidebarVisibilityInitialized = true;
         this.sidebarContainer.hidden = visible !== undefined ? !visible : !this.sidebarContainer.hidden;
         this.hasSidebar = !this.sidebarContainer.hidden;
         this.updateLayout();
@@ -1322,9 +1367,9 @@ class ClientApp {
     }
 
     /** Create a dropdown menu */
-    dropdown(text: string, items: DropdownItem[], options?: Omit<ButtonOptions, 'onclick'>): string {
+    dropdown(text: string, items: DropdownItem[], options?: OmitKeys<ButtonOptions, 'onclick'>): string {
         this.initDropdownHandler();
-        const { id, ...baseOptions } = options || ({} as Omit<ButtonOptions, 'onclick'>);
+        const { id, ...baseOptions } = options || ({} as OmitKeys<ButtonOptions, 'onclick'>);
         const normalizedOptions = this.normalizeOptions(baseOptions);
         const containerId = id ? id : this.generateId('dropdown');
         const buttonId = `${containerId}-btn`;
@@ -1613,6 +1658,7 @@ export type {
     HeadingLevel,
     InputElement,
     Layout,
+    NavItemType,
     NormalizedAttrs,
     NotificationType,
     QueryParams,

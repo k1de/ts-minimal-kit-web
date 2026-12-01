@@ -123,6 +123,7 @@ npm run build:start:showcase  # Build and run showcase
 -   Dark/light theme support
 -   UI sounds (opt-in, no audio files)
 -   Multiple layouts (nav, sidebar)
+-   Menu item states (current page, colors)
 -   REST API client
 -   Full TypeScript definitions
 

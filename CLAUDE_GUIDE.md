@@ -105,6 +105,9 @@ this.dropdown('Menu', items, { id: 'my-dropdown' });
 // Creates: my-dropdown, my-dropdown-btn, my-dropdown-menu
 this.table(rows, { id: 'users' });
 // Creates: users (wrapper), users-table, users-table-body
+
+// Handlers bind by ID after the current task: the last render of an ID wins,
+// so re-rendering is safe, but don't pre-build variants with the same ID and insert only one
 ```
 
 ### 4. Utility Classes

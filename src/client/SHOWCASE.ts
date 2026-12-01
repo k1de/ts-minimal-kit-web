@@ -1,74 +1,17 @@
 // showcase.ts - Showcase application demonstrating framework capabilities
 
 import { ClientApp } from './static/client.js';
-import type { FlexDirection, Spacing } from './static/client.js';
+import type { FlexDirection, NavItem, NavItemType, Spacing } from './static/client.js';
 import { createSound } from './static/sound.js';
 
 class ShowcaseApp extends ClientApp {
     readonly sound = createSound();
+    private alertsItemType: NavItemType = 'danger';
 
     override start(): void {
 
         //Title
         this.setTitle('SHOWCASE');
-
-        // Navigation
-        this.nav({
-            // className: 'nav-compact',
-            brand: 'ts-minimal-kit-web',
-            items: [
-                { text: 'Home', onclick: () => this.go('#home') },
-                { text: 'Components', onclick: () => this.go('#components') },
-                { text: 'Layouts', onclick: () => this.go('#layouts') },
-            ],
-        });
-
-        // Sidebar
-        this.sidebar({
-            brand: 'SHOWCASE',
-            className: 'sidebar-compact',
-            sections: [
-                {
-                    title: 'UI Elements',
-                    items: [
-                        { text: 'Typography', onclick: () => this.go('#typography') },
-                        { text: 'Buttons', onclick: () => this.go('#buttons') },
-                        { text: 'Badges', onclick: () => this.go('#badges') },
-                        { text: 'Images', onclick: () => this.go('#images') },
-                        { text: 'Progress', onclick: () => this.go('#progress') },
-                    ],
-                },
-                {
-                    title: 'Layout',
-                    items: [
-                        { text: 'Cards', onclick: () => this.go('#cards') },
-                        { text: 'Grid', onclick: () => this.go('#grid') },
-                        { text: 'Flex', onclick: () => this.go('#flex') },
-                        { text: 'Tabs', onclick: () => this.go('#tabs') },
-                        { text: 'Accordion', onclick: () => this.go('#accordion') },
-                        { text: 'Utilities', onclick: () => this.go('#utilities') },
-                    ],
-                },
-                {
-                    title: 'Forms',
-                    items: [{ text: 'Inputs', onclick: () => this.go('#forms') }],
-                },
-                {
-                    title: 'Feedback',
-                    items: [
-                        { text: 'Alerts', onclick: () => this.go('#alerts') },
-                        { text: 'Modals', onclick: () => this.go('#modals') },
-                    ],
-                },
-                {
-                    title: 'Other',
-                    items: [
-                        { text: 'Code', onclick: () => this.go('#code') },
-                        { text: 'Tables', onclick: () => this.go('#tables') },
-                    ],
-                },
-            ],
-        });
 
         this.overlay(
             this.flex(
@@ -91,6 +34,8 @@ class ShowcaseApp extends ClientApp {
     }
 
     override onHashChange(hash: string): void {
+        let page = hash;
+
         switch (hash) {
             case 'typography':
                 this.showTypography();
@@ -147,8 +92,68 @@ class ShowcaseApp extends ClientApp {
                 this.showLayouts();
                 break;
             default:
+                page = 'home'; // Unknown hashes render Home, so it's the current item
                 this.showHome();
         }
+
+        this.updateMenus(page);
+    }
+
+    private updateMenus(page: string): void {
+        const item = (text: string, target: string, type?: NavItemType): NavItem => ({
+            text,
+            active: page === target,
+            type,
+            onclick: () => this.go(`#${target}`),
+        });
+
+        // Navigation
+        this.nav({
+            // className: 'nav-compact',
+            brand: 'ts-minimal-kit-web',
+            items: [item('Home', 'home'), item('Components', 'components'), item('Layouts', 'layouts')],
+        });
+
+        // Sidebar
+        this.sidebar({
+            brand: 'SHOWCASE',
+            className: 'sidebar-compact',
+            sections: [
+                {
+                    title: 'UI Elements',
+                    items: [
+                        item('Typography', 'typography'),
+                        item('Buttons', 'buttons'),
+                        item('Badges', 'badges'),
+                        item('Images', 'images'),
+                        item('Progress', 'progress'),
+                    ],
+                },
+                {
+                    title: 'Layout',
+                    items: [
+                        item('Cards', 'cards'),
+                        item('Grid', 'grid'),
+                        item('Flex', 'flex'),
+                        item('Tabs', 'tabs'),
+                        item('Accordion', 'accordion'),
+                        item('Utilities', 'utilities'),
+                    ],
+                },
+                {
+                    title: 'Forms',
+                    items: [item('Inputs', 'forms')],
+                },
+                {
+                    title: 'Feedback',
+                    items: [item('Alerts', 'alerts', this.alertsItemType), item('Modals', 'modals')],
+                },
+                {
+                    title: 'Other',
+                    items: [item('Code', 'code'), item('Tables', 'tables')],
+                },
+            ],
+        });
     }
 
     private showHome(): void {
@@ -931,6 +936,21 @@ className: ['justify-center']          // Button group`,
                         type: 'success',
                     }),
                 ])
+            )
+        );
+
+        this.append(
+            this.card(
+                this.heading('Menu Item Type') +
+                this.text('The Alerts item in the sidebar takes the same types') +
+                this.button(`Alerts item: ${this.alertsItemType}`, {
+                    onclick: (el) => {
+                        const types: NavItemType[] = ['default', 'primary', 'success', 'warning', 'danger'];
+                        this.alertsItemType = types[(types.indexOf(this.alertsItemType) + 1) % types.length];
+                        el.textContent = `Alerts item: ${this.alertsItemType}`;
+                        this.updateMenus('alerts');
+                    },
+                })
             )
         );
     }

@@ -256,11 +256,6 @@ div {
     color: var(--text);
 }
 
-.nav-item.active {
-    color: var(--primary);
-    background: var(--bg-secondary);
-}
-
 /* === Sidebar === */
 .sidebar {
     background: var(--surface);
@@ -319,9 +314,51 @@ div {
     color: var(--text);
 }
 
+/* === Menu Item States (nav & sidebar) === */
+/* After the base and :hover rules of both: same specificity, so source order wins */
+.nav-item.active,
 .sidebar-item.active {
-    background: var(--primary);
-    color: white;
+    background: var(--bg-secondary);
+}
+
+.nav-item-primary,
+.sidebar-item-primary {
+    color: var(--primary);
+}
+
+.nav-item-primary:hover,
+.sidebar-item-primary:hover {
+    color: var(--primary-text);
+}
+
+.nav-item-success,
+.sidebar-item-success {
+    color: var(--success);
+}
+
+.nav-item-success:hover,
+.sidebar-item-success:hover {
+    color: var(--success-text);
+}
+
+.nav-item-warning,
+.sidebar-item-warning {
+    color: var(--warning);
+}
+
+.nav-item-warning:hover,
+.sidebar-item-warning:hover {
+    color: var(--warning-text);
+}
+
+.nav-item-danger,
+.sidebar-item-danger {
+    color: var(--danger);
+}
+
+.nav-item-danger:hover,
+.sidebar-item-danger:hover {
+    color: var(--danger-text);
 }
 
 /* === Main Content === */
