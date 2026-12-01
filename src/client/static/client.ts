@@ -153,6 +153,9 @@ type NormalizedAttrs = { className?: string; style?: string };
 /** Omit that keeps typed members next to an index signature (built-in Omit keeps only the signature) */
 type OmitKeys<T, K extends PropertyKey> = { [P in keyof T as P extends K ? never : P]: T[P] };
 
+/** Menu item click handlers by element id, bound as soon as nav()/sidebar() insert their HTML */
+type MenuBindings = Map<string, EventHandler<HTMLAnchorElement>>;
+
 // Simple Types
 // ----------------------------------------
 
@@ -436,8 +439,6 @@ class ClientApp {
     private hasNav = false;
     private hasSidebar = false;
     private navVisibilityInitialized = false;
-    /** Latest delayed binding per `${id}:${event}` (see addDelayedEventListener) */
-    private pendingListeners = new Map<string, symbol>();
     private sidebarVisibilityInitialized = false;
 
     // ========================================
@@ -508,14 +509,7 @@ class ClientApp {
 
     /** Add event listener with timeout */
     private addDelayedEventListener<T extends HTMLElement = HTMLElement>(id: string, handler: (el: T, e: Event) => void, event: string = 'click'): void {
-        // Latest wins: the element is looked up by id only after the tick, so a same-tick rebuild with the same id
-        // (e.g. nav() in start() and again in onHashChange) would otherwise bind both handlers to the new element
-        const key = `${id}:${event}`;
-        const binding = Symbol();
-        this.pendingListeners.set(key, binding);
         setTimeout(() => {
-            if (this.pendingListeners.get(key) !== binding) return;
-            this.pendingListeners.delete(key);
             const element = this.get(id);
             this.addEventListener<T>(element, handler, event);
         }, 0);
@@ -573,11 +567,11 @@ class ClientApp {
         return result ? ' ' + result : '';
     }
 
-    /** Create navigation item HTML */
-    private createNavItem(text: string, options: NavItemOptions, mainClass: string): string {
-        const { active, type = 'default', ...baseOptions } = options;
+    /** Create navigation item HTML; onclick goes to bindings (the id is always set by nav()/sidebar()) */
+    private createNavItem(text: string, options: NavItemOptions, mainClass: string, bindings: MenuBindings): string {
+        const { active, type = 'default', onclick, ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions(baseOptions);
-        this.processEvent(normalizedOptions, 'nav-item', 'onclick', 'click');
+        if (onclick) bindings.set(normalizedOptions.id!, onclick);
         if (!normalizedOptions.href) normalizedOptions.href = '#';
         if (active) normalizedOptions['aria-current'] = 'page';
         const typeClass = type === 'default' ? mainClass : `${mainClass} ${mainClass}-${type}`;
@@ -667,11 +661,7 @@ class ClientApp {
         handlerKey: string = 'onclick',
         eventType: string = 'click'
     ): void {
-        if (!options[handlerKey]) {
-            // Latest wins (see addDelayedEventListener): a render without this handler cancels a pending binding
-            if (options.id) this.pendingListeners.delete(`${options.id}:${eventType}`);
-            return;
-        }
+        if (!options[handlerKey]) return;
 
         if (!options.id) {
             options.id = this.generateId(defaultPrefix);
@@ -682,11 +672,18 @@ class ClientApp {
         delete options[handlerKey];
     }
 
-    /** Replace container HTML; keyboard focus stays on the element with the same id (menus are rebuilt on navigation) */
-    private replaceKeepingFocus(container: HTMLElement, html: string): void {
+    /**
+     * Replace menu HTML and bind its items right away: menus are rebuilt on navigation, and a binding after the task
+     * would leave a click during a long same-task page render on a bare href="#"; keyboard focus stays on the same id
+     */
+    private setMenuHtml(container: HTMLElement, html: string, bindings: MenuBindings): void {
         const focusedId = container.contains(document.activeElement) ? document.activeElement!.id : '';
         container.innerHTML = html;
-        if (focusedId) container.querySelector<HTMLElement>(`#${CSS.escape(focusedId)}`)?.focus({ preventScroll: true });
+        // Looked up inside this menu: an element with the same id elsewhere (e.g. in the other menu) keeps its own handler
+        const find = (id: string): HTMLElement | null => container.querySelector(`#${CSS.escape(id)}`);
+        bindings.forEach((handler, id) => this.addEventListener<HTMLAnchorElement>(find(id), handler));
+        // Focus last: a focusin listener may rebuild the menu, and bindings made after that would land on its new items
+        if (focusedId) find(focusedId)?.focus({ preventScroll: true });
     }
 
     /** Update element content (text or HTML) */
@@ -773,13 +770,14 @@ class ClientApp {
         const { brand, items = [], ...baseOptions } = options || ({} as NavOptions);
         const normalizedOptions = this.normalizeOptions(baseOptions);
 
+        const bindings: MenuBindings = new Map();
         const navItems: string = items
             .map((item, i) => {
                 const { text, ...itemOptions } = item;
                 const normalizedItemOptions = this.normalizeOptions(itemOptions);
-                normalizedItemOptions.id ??= `nav-item-${i}`;
+                normalizedItemOptions.id ||= `nav-item-${i}`; // Also replaces id: '' (handlers are bound by id)
 
-                return this.createNavItem(text, normalizedItemOptions, 'nav-item');
+                return this.createNavItem(text, normalizedItemOptions, 'nav-item', bindings);
             })
             .join('');
 
@@ -792,7 +790,7 @@ class ClientApp {
             <div id="nav-brand" class="nav-brand">${brand || ''}</div>
             <ul class="nav-menu">${navItems}</ul>
         `;
-        this.replaceKeepingFocus(this.navContainer, html);
+        this.setMenuHtml(this.navContainer, html, bindings);
         this.navContainer.querySelector('.nav-menu')!.scrollLeft = scrollLeft;
 
         // Visibility is set once (here or by an earlier toggleNav()): a rebuild, e.g. to mark the current item, keeps it
@@ -809,15 +807,16 @@ class ClientApp {
         const { brand, sections, ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions(baseOptions);
 
+        const bindings: MenuBindings = new Map();
         const content = sections
             .map((section, i) => {
                 const items = section.items
                     .map((item, j) => {
                         const { text, ...itemOptions } = item;
                         const normalizedItemOptions = this.normalizeOptions(itemOptions);
-                        normalizedItemOptions.id ??= `sidebar-${i}-${j}`;
+                        normalizedItemOptions.id ||= `sidebar-${i}-${j}`; // Also replaces id: '' (handlers are bound by id)
 
-                        return this.createNavItem(text, normalizedItemOptions, 'sidebar-item');
+                        return this.createNavItem(text, normalizedItemOptions, 'sidebar-item', bindings);
                     })
                     .join('');
 
@@ -835,7 +834,7 @@ class ClientApp {
 
         // Set inner content
         const brandHtml = brand ? `<div id="sidebar-brand" class="sidebar-brand">${brand}</div>` : '';
-        this.replaceKeepingFocus(this.sidebarContainer, `${brandHtml}${content}`);
+        this.setMenuHtml(this.sidebarContainer, `${brandHtml}${content}`, bindings);
 
         // Visibility is set once (here or by an earlier toggleSidebar()): a rebuild, e.g. to mark the current item, keeps it
         if (!this.sidebarVisibilityInitialized) {

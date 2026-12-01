@@ -794,5 +794,4 @@ this.sound.enabled = !this.sound.enabled; // Mute toggle (persists to localStora
 -   **Handler Signature (v1.1.0+)**: All API handlers and hooks receive `(req, res, url)`
 -   **Static Files**: Don't modify files in `static/` directories
 -   **TypeScript**: Separate configs for server (Node.js) and client (Browser)
--   **Event Handlers**: Bound by element ID right after the current task. If one ID is rendered several times in that task (e.g. a menu built in `start()` and again in `onHashChange`), the last render wins with its handlers. Build only what you insert: an unused variant with the same ID, built later, replaces or removes the handlers of the inserted one.
 -   **XSS**: Element builders interpolate `content` as raw HTML so they can compose. Wrap any untrusted/external text (API data, user input) in `this.escapeHtml(...)` before passing it in.
