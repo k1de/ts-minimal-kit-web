@@ -300,10 +300,9 @@ const RATE = 44100;
 const MAX_SECONDS = 3;
 const WARMUP = 0.5; // A fresh compressor starts squeezed and releases within this time: render after silence, cut it from the file
 
-/** 16-bit mono WAV; trailing silence trimmed */
+/** 16-bit mono WAV */
 function wav(data: Float32Array): Blob {
-    let n = data.length;
-    while (n > 0 && Math.abs(data[n - 1]!) < 1e-4) n--;
+    const n = data.length;
     const view = new DataView(new ArrayBuffer(44 + n * 2));
     const ascii = (at: number, text: string): void => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
     ascii(0, 'RIFF');
@@ -337,9 +336,12 @@ function createSound(): Sound {
             ac = ctx;
             out = createOutput(ctx);
             SOUNDS[type][long ? 1 : 0](WARMUP);
-            rendered = ctx
-                .startRendering()
-                .then((buffer) => URL.createObjectURL(wav(buffer.getChannelData(0).subarray(WARMUP * RATE))));
+            rendered = ctx.startRendering().then((buffer) => {
+                const data = buffer.getChannelData(0).subarray(WARMUP * RATE);
+                let n = data.length;
+                while (n > 0 && Math.abs(data[n - 1]!) < 1e-4) n--; // Trailing silence
+                return URL.createObjectURL(wav(data.subarray(0, n)));
+            });
             urls.set(key, rendered);
         }
         return rendered;
@@ -361,6 +363,19 @@ function createSound(): Sound {
         get: () => localStorage.getItem('sound') !== 'off',
         set: (value: boolean) => localStorage.setItem('sound', value ? 'on' : 'off'),
     });
+
+    // Safari (default autoplay setting) refuses play() outside a user gesture until something has played in one:
+    // silence on a gesture lets later sounds play. Not every event is a gesture (Esc, a finger's pointerdown),
+    // so listening goes on until the silence plays
+    const gestures = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
+    const silence = URL.createObjectURL(wav(new Float32Array(RATE / 20)));
+    const unlock = (): void => {
+        new Audio(silence)
+            .play()
+            .then(() => gestures.forEach((type) => document.removeEventListener(type, unlock, true)))
+            .catch(() => {});
+    };
+    gestures.forEach((type) => document.addEventListener(type, unlock, true));
     return sound;
 }
 
