@@ -151,6 +151,19 @@ function organ(at: number, freqs: readonly number[], dur: number, release: numbe
     }
 }
 
+/** Accordion reed: sawtooth through a lowpass and a body resonance; the bellows push a little before the release */
+function reed(at: number, freq: number, dur: number, gain: number, lowpass = 2600): void {
+    const env = ac.createGain();
+    env.gain.setValueAtTime(0.0001, at);
+    env.gain.linearRampToValueAtTime(gain, at + 0.035);
+    env.gain.linearRampToValueAtTime(gain * 1.15, at + Math.max(0.035, dur - 0.09));
+    env.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    const body = filter('peaking', 1300, 1.1);
+    body.gain.value = 4;
+    env.connect(filter('lowpass', lowpass, 0.7)).connect(body).connect(out);
+    osc(at, dur, freq, 'sawtooth').connect(env);
+}
+
 // ========================================
 // SOUNDS
 // ========================================
@@ -159,9 +172,9 @@ function organ(at: number, freqs: readonly number[], dur: number, release: numbe
 // prettier-ignore
 const N = {
     G1: 49, C2: 65.4, G2: 98, C3: 130.8, G3: 196,
-    C4: 261.6, Db4: 277.2, D4: 293.7, Eb4: 311.1,
-    Ds5: 622.3, E5: 659.3, F5: 698.5, Fs5: 740, G5: 784,
-    C6: 1046.5, E6: 1318.5, G6: 1568, C7: 2093, E7: 2637,
+    C4: 261.6, Db4: 277.2, D4: 293.7, Eb4: 311.1, E4: 329.6, G4: 392,
+    C5: 523.3, Ds5: 622.3, E5: 659.3, F5: 698.5, Fs5: 740, G5: 784,
+    C6: 1046.5, E6: 1318.5, G6: 1568, C7: 2093,
 } as const;
 
 const BEAT = 0.08; // Rhythm step, s
@@ -190,6 +203,21 @@ const dull = (at: number, freq: number, dur: number, gain: number): void =>
 
 const tap = (at: number, gain = 0.15): void => pop(at, N.C6, N.F5, 0.035, gain);
 
+/** Drop rising to C, quiet chime */
+function drop(at: number, chime: number): void {
+    pop(at, N.G5, N.C7, 0.1, 0.2, 0.05, 0.002);
+    note(at + 0.05, N.C7, chime, 0.07, GLASS);
+}
+
+/** Accordion bass button: the note and an octave below, darker */
+function bass(at: number, freq: number, dur: number, gain: number): void {
+    reed(at, freq, dur, gain, 900);
+    reed(at, freq / 2, dur, gain * 0.7, 700);
+}
+
+const chord = (at: number, freqs: readonly number[], dur: number, gain: number): void =>
+    freqs.forEach((f) => reed(at, f, dur, gain));
+
 /** Hit with sub-bass; heavy for an accent */
 function hit(at: number, heavy: boolean): void {
     if (heavy) {
@@ -211,22 +239,25 @@ const SOUNDS: Record<SoundType, readonly [(t: number) => void, (t: number) => vo
         t => { tap(t); tap(t + TWO, 0.11); }, // double tap
     ],
     primary: [
-        t => { // drop rising to C, quiet chime
-            pop(t, N.G5, N.C7, 0.1, 0.2, 0.05, 0.002);
-            note(t + 0.05, N.C7, 0.32, 0.07, GLASS);
-        },
-        t => { // two glass notes up: G -> C
+        t => drop(t, 0.32),
+        t => { // glass note, then a drop with a long chime
             note(t, N.G6, 0.3, 0.12, GLASS);
-            note(t + TWO, N.C7, 0.55, 0.11, GLASS);
+            drop(t + TWO, 0.55);
         },
     ],
     success: [
         t => [N.C6, N.E6, N.G6].forEach((f, i) => note(t + i * BEAT, f, i === 2 ? 0.5 : 0.24, 0.11, GLASS)),
-        t => [N.C6, N.E6, N.G6, N.C7, N.E7].forEach((f, i) => note(t + i * BEAT, f, i === 4 ? 0.9 : 0.26, 0.105, GLASS)),
+        t => { // accordion oom-pa, oom-pa, short tonic with bass
+            bass(t, N.C3, 0.14, 0.09);           chord(t + TWO, [N.E4, N.G4, N.C5], 0.1, 0.039);
+            bass(t + 2 * TWO, N.G2, 0.14, 0.09); chord(t + 3 * TWO, [N.E4, N.G4, N.C5], 0.1, 0.039);
+            bass(t + 4 * TWO, N.C3, 0.24, 0.09); chord(t + 4 * TWO, [N.C4, N.E4, N.G4, N.C5], 0.24, 0.042);
+        },
     ],
     warning: [
         t => { dull(t, N.G5, 0.13, 0.19); dull(t + TWO, N.G5, 0.18, 0.17); }, // pulse
-        t => { note(t, N.G5, 0.16, 0.2, MARIMBA); note(t + TWO, N.G5, 0.22, 0.18, MARIMBA); }, // marimba pulse
+        t => { // three marimba hits, the last one rings
+            note(t, N.G5, 0.16, 0.2, MARIMBA); note(t + TWO, N.G5, 0.16, 0.19, MARIMBA); note(t + 2 * TWO, N.G5, 0.6, 0.19, MARIMBA);
+        },
     ],
     danger: [
         t => { // minor third E-G, then a semitone lower
@@ -246,12 +277,12 @@ const SOUNDS: Record<SoundType, readonly [(t: number) => void, (t: number) => vo
 // PLAYER
 // ========================================
 
-/** Output: dry + short noise-impulse reverb -> volume -> compressor (evens out peaks of dense sounds) */
+/** Output: dry + short noise-impulse reverb -> compressor (evens out peaks of dense sounds) */
 function createOutput(ctx: BaseAudioContext): AudioNode {
     const input = ctx.createGain();
-    const volume = ctx.createGain();
-    volume.gain.value = 0.6;
-    input.connect(volume).connect(ctx.createDynamicsCompressor()).connect(ctx.destination);
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.connect(ctx.destination);
+    input.connect(compressor);
 
     const length = Math.ceil(ctx.sampleRate * 0.6);
     const impulse = ctx.createBuffer(1, length, ctx.sampleRate);
@@ -261,16 +292,16 @@ function createOutput(ctx: BaseAudioContext): AudioNode {
     const wet = ctx.createGain();
     room.buffer = impulse;
     wet.gain.value = 0.16;
-    input.connect(room).connect(wet).connect(volume);
+    input.connect(room).connect(wet).connect(compressor);
     return input;
 }
 
 const RATE = 44100;
 const MAX_SECONDS = 3;
+const WARMUP = 0.5; // A fresh compressor starts squeezed and releases within this time: render after silence, cut it from the file
 
 /** 16-bit mono WAV; trailing silence trimmed */
-function wav(buffer: AudioBuffer): Blob {
-    const data = buffer.getChannelData(0);
+function wav(data: Float32Array): Blob {
     let n = data.length;
     while (n > 0 && Math.abs(data[n - 1]!) < 1e-4) n--;
     const view = new DataView(new ArrayBuffer(44 + n * 2));
@@ -302,11 +333,13 @@ function createSound(): Sound {
         const key = `${type}${long ? '-long' : ''}`;
         let rendered = urls.get(key);
         if (!rendered) {
-            const ctx = new OfflineAudioContext(1, RATE * MAX_SECONDS, RATE);
+            const ctx = new OfflineAudioContext(1, RATE * (WARMUP + MAX_SECONDS), RATE);
             ac = ctx;
             out = createOutput(ctx);
-            SOUNDS[type][long ? 1 : 0](0);
-            rendered = ctx.startRendering().then((buffer) => URL.createObjectURL(wav(buffer)));
+            SOUNDS[type][long ? 1 : 0](WARMUP);
+            rendered = ctx
+                .startRendering()
+                .then((buffer) => URL.createObjectURL(wav(buffer.getChannelData(0).subarray(WARMUP * RATE))));
             urls.set(key, rendered);
         }
         return rendered;
