@@ -9,6 +9,7 @@
  * Usage:
  *   import { createSound } from './static/sound.js';
  *   class App extends ClientApp { readonly sound = createSound(); }
+ *   createSound({ autoplayUnlock: true }); // Safari: allow sounds outside user gestures
  *   this.sound(); // default, short
  *   this.sound({ type: 'success', long: true });
  *   this.sound.enabled = false; // persisted in localStorage
@@ -324,8 +325,9 @@ function wav(data: Float32Array): Blob {
 /**
  * Create the sound function; each sound is rendered once, on its first call
  * Played via <audio>, not Web Audio: Safari can silently lose Web Audio output (e.g. after sleep)
+ * autoplayUnlock: play silence on the first user gesture so Safari allows sounds outside gestures
  */
-function createSound(): Sound {
+function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = {}): Sound {
     const urls = new Map<string, Promise<string>>();
 
     function url(type: SoundType, long: boolean): Promise<string> {
@@ -364,18 +366,20 @@ function createSound(): Sound {
         set: (value: boolean) => localStorage.setItem('sound', value ? 'on' : 'off'),
     });
 
-    // Safari (default autoplay setting) refuses play() outside a user gesture until something has played in one:
-    // silence on a gesture lets later sounds play. Not every event is a gesture (Esc, a finger's pointerdown),
-    // so listening goes on until the silence plays
-    const gestures = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
-    const silence = URL.createObjectURL(wav(new Float32Array(RATE / 20)));
-    const unlock = (): void => {
-        new Audio(silence)
-            .play()
-            .then(() => gestures.forEach((type) => document.removeEventListener(type, unlock, true)))
-            .catch(() => {});
-    };
-    gestures.forEach((type) => document.addEventListener(type, unlock, true));
+    if (autoplayUnlock) {
+        // Safari (default autoplay setting) refuses play() outside a user gesture until something has played in one:
+        // silence on a gesture lets later sounds play; not every event is a gesture (Esc, a finger's pointerdown),
+        // so listening goes on until the silence plays
+        const gestures = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
+        const silence = URL.createObjectURL(wav(new Float32Array(RATE / 20)));
+        const unlock = (): void => {
+            new Audio(silence)
+                .play()
+                .then(() => gestures.forEach((type) => document.removeEventListener(type, unlock, true)))
+                .catch(() => {});
+        };
+        gestures.forEach((type) => document.addEventListener(type, unlock, true));
+    }
     return sound;
 }
 

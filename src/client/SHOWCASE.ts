@@ -5,7 +5,7 @@ import type { FlexDirection, NavItem, NavItemType, Spacing } from './static/clie
 import { createSound } from './static/sound.js';
 
 class ShowcaseApp extends ClientApp {
-    readonly sound = createSound();
+    readonly sound = createSound({ autoplayUnlock: true });
     private alertsItemType: NavItemType = 'danger';
 
     override start(): void {
