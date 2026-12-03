@@ -329,6 +329,9 @@ function wav(data: Float32Array): Blob {
  */
 function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = {}): Sound {
     const urls = new Map<string, Promise<string>>();
+    // One element for all sounds: iOS grants playback per element, so a new element per sound would need a gesture each time;
+    // a new sound cuts the previous one
+    const player = new Audio();
 
     function url(type: SoundType, long: boolean): Promise<string> {
         const key = `${type}${long ? '-long' : ''}`;
@@ -354,7 +357,10 @@ function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = 
         try {
             if (sound.enabled) {
                 url(type, long)
-                    .then((src) => new Audio(src).play())
+                    .then((src) => {
+                        player.src = src;
+                        return player.play();
+                    })
                     .catch(() => {}); // Rejected play: no user gesture yet
             }
         } catch {
@@ -372,11 +378,11 @@ function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = 
         // so listening goes on until the silence plays
         const gestures = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
         const silence = URL.createObjectURL(wav(new Float32Array(RATE / 20)));
+        const unlocked = (): void => gestures.forEach((type) => document.removeEventListener(type, unlock, true));
         const unlock = (): void => {
-            new Audio(silence)
-                .play()
-                .then(() => gestures.forEach((type) => document.removeEventListener(type, unlock, true)))
-                .catch(() => {});
+            if (!player.paused) return unlocked(); // Already playing: allowed, and silence would cut the sound
+            player.src = silence;
+            player.play().then(unlocked).catch(() => {});
         };
         gestures.forEach((type) => document.addEventListener(type, unlock, true));
     }

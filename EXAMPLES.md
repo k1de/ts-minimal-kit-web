@@ -790,7 +790,7 @@ this.sound({ type: 'danger', long: true }); // Longer variant
 this.sound.enabled = !this.sound.enabled; // Mute toggle (persists to localStorage)
 ```
 
-Safari (default autoplay setting) also blocks sounds outside user gestures, e.g. after `await this.api(...)`, until something has played in one. `createSound({ autoplayUnlock: true })` plays silence on the first gesture to allow them.
+Safari (default autoplay setting) and iOS also block sounds outside user gestures, e.g. after `await this.api(...)`, until something has played in one. `createSound({ autoplayUnlock: true })` plays silence on the first gesture to allow them. A new sound cuts the previous one.
 
 ## Important Notes
 
