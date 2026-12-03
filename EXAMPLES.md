@@ -70,6 +70,10 @@ const user = await this.apiGet<User>('/api/users/1');
 // Generic api() for any HTTP verb
 await this.api('/api/users/1', { method: 'PATCH', data: { active: true } });
 
+// Any HTTP status resolves with the parsed body (JSON or text); rejects on network error, abort, invalid JSON
+const res = await this.apiGet('/api/users');
+if (!res?.users) this.toast(this.escapeHtml(res?.error || 'Request failed'), { type: 'danger' });
+
 // SSE (Server-Sent Events)
 const es = this.sse('/api/events');
 es.addEventListener('message', (e) => console.log(e.data));
@@ -752,6 +756,7 @@ this.updateHtml('div-id', '<b>HTML</b>'); // Update HTML
 // Escape untrusted text before inserting into HTML (prevents XSS)
 this.escapeHtml('<img onerror=alert(1)>'); // → '&lt;img onerror=alert(1)&gt;'
 this.div(this.escapeHtml(name));           // escape leaf text; builders compose structure
+this.div(text, { title: this.escapeHtml(name) }); // attribute values aren't escaped either
 
 // Visibility
 this.toggle('element-id');        // Toggle visibility
@@ -797,4 +802,4 @@ Safari (default autoplay setting) and iOS also block sounds outside user gesture
 -   **Handler Signature (v1.1.0+)**: All API handlers and hooks receive `(req, res, url)`
 -   **Static Files**: Don't modify files in `static/` directories
 -   **TypeScript**: Separate configs for server (Node.js) and client (Browser)
--   **XSS**: Element builders interpolate `content` as raw HTML so they can compose. Wrap any untrusted/external text (API data, user input) in `this.escapeHtml(...)` before passing it in.
+-   **XSS**: Element builders and `toast` interpolate `content` as raw HTML so they can compose, and attribute values (e.g. `title`) aren't escaped either. Wrap any untrusted/external text (API data, user input) in `this.escapeHtml(...)` before passing it in.

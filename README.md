@@ -36,7 +36,7 @@ ts-minimal-kit-web/
 ├── tsconfig.server.json  # Server TypeScript config
 ├── tsconfig.client.json  # Client TypeScript config
 ├── EXAMPLES.md        # Component examples
-├── CLAUDE_GUIDE.md    # Guide for AI
+├── CLAUDE.md          # Guide for AI
 └── README.md          # This file
 ```
 
@@ -94,7 +94,7 @@ npm install
 **Development:**
 
 ```bash
-npm run dev          # Watch mode (server + client)
+npm run dev          # Recompile server + client on change (doesn't run the server)
 npm run build:start  # Build and run
 npm run start        # Run server only
 npm run clean        # Clean artifacts
