@@ -4,7 +4,7 @@
  * MINIMAL UI FRAMEWORK
  *
  * Lightweight TypeScript UI framework with zero dependencies
- * All components support onclick handlers via BaseOptions
+ * Interactive components attach handlers when inserted
  * Methods return HTML strings for efficient rendering
  *
  * Usage: Extend ClientApp and override start() method
@@ -17,20 +17,21 @@
 // Utility Types
 // ----------------------------------------
 
-/** Utility classes from utils.css */
+/** Utility classes from utils.css and component modifiers from styles.css. */
 type UtilityClass =
     // Display & Visibility
     | 'hidden'
     | 'block'
     | 'inline-block'
-    // Flexbox Layout
+    // Layout
+    | 'stack'
     | 'flex'
     | 'flex-col'
     | 'flex-row'
     | 'flex-wrap'
     | 'flex-nowrap'
     | 'flex-1'
-    // Flexbox Alignment
+    // Alignment
     | 'items-start'
     | 'items-center'
     | 'items-end'
@@ -39,6 +40,7 @@ type UtilityClass =
     | 'justify-end'
     | 'justify-between'
     // Gap
+    | 'gap-0'
     | 'gap-none'
     | 'gap-s'
     | 'gap-m'
@@ -77,11 +79,12 @@ type UtilityClass =
     | 'font-semibold'
     | 'font-bold'
     | 'truncate'
-    // Interactive
+    // Overflow
     | 'overflow-auto'
     | 'overflow-hidden'
     | 'scroll-x'
     | 'scroll-y'
+    // Interaction
     | 'cursor-pointer'
     | 'cursor-not-allowed'
     | 'opacity-50'
@@ -89,6 +92,7 @@ type UtilityClass =
     | 'relative'
     | 'absolute'
     | 'fixed'
+    // Offsets
     | 'top-0'
     | 'top-s'
     | 'top-m'
@@ -105,6 +109,7 @@ type UtilityClass =
     | 'right-s'
     | 'right-m'
     | 'right-l'
+    // Centering
     | 'center-x'
     | 'center-y'
     | 'center'
@@ -132,9 +137,44 @@ type ClassNameValue = UtilityClass | (string & {});
 /** ClassName with conditional support (allow false/undefined/null for: isActive && 'active') */
 type ClassNameOptions = ClassNameValue | (ClassNameValue | false | undefined | null)[] | undefined;
 
-/** CSS style properties from CSSStyleDeclaration without methods */
+// Use the same keys for TypeScript and runtime conversion. A number is not
+// necessarily a length (e.g. opacity, zIndex, lineHeight or flexGrow).
+const spacingProperties = [
+    'gap', 'columnGap', 'rowGap', 'gridGap', 'gridColumnGap', 'gridRowGap',
+    'padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+    'paddingBlock', 'paddingBlockStart', 'paddingBlockEnd', 'paddingInline', 'paddingInlineStart', 'paddingInlineEnd',
+] as const;
+const marginProperties = [
+    'margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft',
+    'marginBlock', 'marginBlockStart', 'marginBlockEnd', 'marginInline', 'marginInlineStart', 'marginInlineEnd',
+] as const;
+const spacingKeys = new Set<string>([...spacingProperties, ...marginProperties]);
+const signedLengths = [
+    ...marginProperties,
+    'top', 'right', 'bottom', 'left', 'inset', 'insetBlock', 'insetBlockStart', 'insetBlockEnd',
+    'insetInline', 'insetInlineStart', 'insetInlineEnd', 'letterSpacing', 'wordSpacing', 'textIndent', 'outlineOffset',
+] as const;
+const lengthProperties = [
+    ...spacingProperties, ...signedLengths,
+    'width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight',
+    'inlineSize', 'blockSize', 'minInlineSize', 'minBlockSize', 'maxInlineSize', 'maxBlockSize',
+    'fontSize', 'flexBasis', 'columnWidth', 'outlineWidth', 'borderSpacing',
+    'borderWidth', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+    'borderBlockWidth', 'borderBlockStartWidth', 'borderBlockEndWidth',
+    'borderInlineWidth', 'borderInlineStartWidth', 'borderInlineEndWidth',
+    'borderRadius', 'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius',
+    'borderStartStartRadius', 'borderStartEndRadius', 'borderEndStartRadius', 'borderEndEndRadius',
+] as const satisfies readonly (keyof CSSStyleDeclaration)[];
+const lengthKeys = new Set<string>(lengthProperties);
+const signedKeys = new Set<string>(signedLengths);
+type UnitlessProperty =
+    | 'opacity' | 'zIndex' | 'lineHeight' | 'fontWeight' | 'order' | 'flex' | 'flexGrow' | 'flexShrink'
+    | 'aspectRatio' | 'columnCount' | 'scale' | 'animationIterationCount';
+
+/** CSS strings keep their native syntax. Only known numeric properties accept numbers. */
 type StyleObject = Partial<{
-    [K in keyof CSSStyleDeclaration as CSSStyleDeclaration[K] extends Function ? never : K]: CSSStyleDeclaration[K];
+    [K in keyof CSSStyleDeclaration as CSSStyleDeclaration[K] extends Function ? never : K]:
+        CSSStyleDeclaration[K] | (K extends typeof lengthProperties[number] | UnitlessProperty ? number : never);
 }>;
 
 /** Style options as string or object */
@@ -150,11 +190,8 @@ type TextInputElement = HTMLInputElement | HTMLTextAreaElement;
 /** Normalized attributes (className and style as strings) */
 type NormalizedAttrs = { className?: string; style?: string };
 
-/** Omit that keeps typed members next to an index signature (built-in Omit keeps only the signature) */
-type OmitKeys<T, K extends PropertyKey> = { [P in keyof T as P extends K ? never : P]: T[P] };
-
-/** Menu item click handlers by element id, bound as soon as nav()/sidebar() insert their HTML */
-type MenuBindings = Map<string, EventHandler<HTMLAnchorElement>>;
+const bindingKey = Symbol('binding');
+type Binding = (el: HTMLElement) => void;
 
 // Simple Types
 // ----------------------------------------
@@ -167,16 +204,55 @@ type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 type Layout = 'default' | 'nav' | 'nav-sidebar' | 'sidebar';
 type NavItemType = NotificationType;
 type NotificationType = 'danger' | 'default' | 'primary' | 'success' | 'warning';
-type Spacing = 'l' | 'm' | 'none' | 's';
+type SpacingPreset = 'l' | 'm' | 'none' | 's';
+type CssLength = number | `${number}${'px' | 'rem' | 'em' | '%'}`;
+type Spacing = SpacingPreset | CssLength;
 type ThemeVariant = 'dark' | 'light';
 type ToastType = NotificationType;
 type QueryParams = Record<string, string | number | boolean | null | undefined>;
 
+function isPreset(value: unknown): value is SpacingPreset {
+    return value === 'none' || value === 's' || value === 'm' || value === 'l';
+}
+
+function pixels(value: number, property: string, signed = false): string {
+    if (!Number.isFinite(value) || (!signed && value < 0)) {
+        throw new RangeError(`Invalid ${property}: ${value}`);
+    }
+    return `${value}px`;
+}
+
+/** Strict component options, including values supplied by JavaScript or JSON. */
+function resolveSpacing(value: Spacing, property: string): string {
+    if (value === 0) value = 'none';
+    if (isPreset(value)) return `var(--space-${value})`;
+    if (typeof value === 'number') return pixels(value, property);
+    const match = typeof value === 'string' && /^(\d+|\d*\.\d+)(?:px|rem|em|%)$/.exec(value);
+    if (!match || !Number.isFinite(Number(match[1]))) {
+        throw new TypeError(`Invalid ${property}. Use a preset, a non-negative number or a length in px, rem, em or %.`);
+    }
+    return value;
+}
+
+function styleValue(key: string, value: unknown): string {
+    if (spacingKeys.has(key) && (value === 0 || isPreset(value))) return resolveSpacing(value, key);
+    if (typeof value === 'number') {
+        if (lengthKeys.has(key)) return pixels(value, key, signedKeys.has(key));
+        if (!Number.isFinite(value)) throw new RangeError(`Invalid ${key}: ${value}`);
+    }
+    return String(value);
+}
+
+interface ApiResult<T> {
+    ok: boolean;
+    status: number;
+    data: T | undefined;
+}
+
 /** API request configuration */
 interface ApiConfig {
-    url: string;
     method?: string;
-    data?: any;
+    data?: unknown;
     params?: QueryParams;
     signal?: AbortSignal;
     headers?: Record<string, string>;
@@ -194,7 +270,13 @@ interface StylingOptions {
     id?: string;
     className?: ClassNameOptions;
     style?: StyleOptions;
-    [key: string]: any;
+    title?: string;
+    role?: string;
+    hidden?: boolean;
+    tabindex?: number;
+    [key: `aria-${string}`]: string | number | boolean | undefined;
+    [key: `data-${string}`]: string | number | boolean | undefined;
+    attrs?: Record<string, string | number | boolean | undefined>;
 }
 
 /** Base options for all UI components */
@@ -203,7 +285,20 @@ interface BaseOptions<T extends HTMLElement = HTMLElement> extends StylingOption
 }
 
 /** Base options for text input elements (input, textarea) */
-interface TextInputBaseOptions extends StylingOptions {
+interface FieldOptions extends StylingOptions, LayoutSpacing {
+    label?: string;
+    hint?: string;
+    disabled?: boolean;
+    required?: boolean;
+    name?: string;
+    autofocus?: boolean;
+    autocomplete?: string;
+}
+
+interface TextInputBaseOptions extends FieldOptions {
+    readonly?: boolean;
+    maxlength?: number;
+    minlength?: number;
     onchange?: EventHandler<TextInputElement>;
     oninput?: EventHandler<TextInputElement>;
     onfocus?: EventHandler<TextInputElement, FocusEvent>;
@@ -212,12 +307,14 @@ interface TextInputBaseOptions extends StylingOptions {
 }
 
 /** Base options for check input elements (checkbox, radio) */
-interface CheckInputBaseOptions extends StylingOptions {
+interface CheckInputBaseOptions extends StylingOptions, LayoutSpacing {
+    disabled?: boolean;
+    required?: boolean;
     onchange?: EventHandler<HTMLInputElement>;
 }
 
 /** Base options for select elements */
-interface SelectInputBaseOptions extends StylingOptions {
+interface SelectInputBaseOptions extends FieldOptions {
     onchange?: EventHandler<HTMLSelectElement>;
 }
 
@@ -231,25 +328,38 @@ interface NavItemOptions extends BaseOptions<HTMLAnchorElement> {
 // Layout Interfaces
 // ----------------------------------------
 
+interface LayoutSpacing {
+    gap?: Spacing;
+    padding?: Spacing;
+}
+
+interface LayoutOptions extends BaseOptions, LayoutSpacing {}
+
+interface ModalOptions extends LayoutOptions {
+    block?: boolean;
+}
+
 /** Navigation item configuration */
 interface NavItem extends NavItemOptions {
     text: string;
 }
 
+type MenuOptions = LayoutSpacing & Pick<StylingOptions, 'className' | 'style'>;
+
 /** Navigation bar options */
-interface NavOptions extends OmitKeys<BaseOptions, 'id'> {
+interface NavOptions extends MenuOptions {
     brand?: string;
     items?: NavItem[];
 }
 
 /** Sidebar section configuration */
-interface SidebarSection {
+interface SidebarSection extends LayoutSpacing {
     title?: string;
     items: NavItem[];
 }
 
 /** Sidebar options */
-interface SidebarOptions extends OmitKeys<BaseOptions, 'id'> {
+interface SidebarOptions extends MenuOptions {
     brand?: string;
     sections: SidebarSection[];
 }
@@ -259,12 +369,18 @@ interface SidebarOptions extends OmitKeys<BaseOptions, 'id'> {
 
 /** Checkbox options */
 interface CheckboxOptions extends CheckInputBaseOptions {
+    name?: string;
+    value?: string;
     label: string;
     checked?: boolean;
 }
 
 /** Form input options */
 interface InputOptions extends TextInputBaseOptions {
+    min?: string | number;
+    max?: string | number;
+    step?: string | number;
+    pattern?: string;
     type?: string;
     placeholder?: string;
     value?: string;
@@ -306,11 +422,17 @@ interface BadgeOptions extends BaseOptions {
 
 /** Button options */
 interface ButtonOptions extends BaseOptions<HTMLButtonElement> {
+    disabled?: boolean;
+    autofocus?: boolean;
     type?: ButtonType;
 }
 
+/** Style the trigger with button options and space the menu with gap and padding. */
+type DropdownOptions = Omit<ButtonOptions, 'onclick'> & LayoutSpacing;
+
 /** Dropdown item configuration */
-interface DropdownItem extends BaseOptions {
+interface DropdownItem extends BaseOptions<HTMLButtonElement> {
+    disabled?: boolean;
     text: string;
 }
 
@@ -323,7 +445,7 @@ interface AccordionItem {
     content: string;
     open?: boolean;
     titleOptions?: StylingOptions;
-    contentOptions?: StylingOptions;
+    contentOptions?: StylingOptions & LayoutSpacing;
 }
 
 /** Code block/inline options */
@@ -333,13 +455,12 @@ interface CodeOptions extends StylingOptions {
 }
 
 /** Flex container options */
-interface FlexOptions extends BaseOptions {
-    gap?: Spacing;
+interface FlexOptions extends LayoutOptions {
     direction?: FlexDirection;
 }
 
 /** Grid layout options */
-interface GridOptions extends BaseOptions {
+interface GridOptions extends LayoutOptions {
     columns?: GridColumns;
 }
 
@@ -351,12 +472,16 @@ interface CanvasOptions extends BaseOptions<HTMLCanvasElement> {
 
 /** Image options */
 interface ImageOptions extends BaseOptions<HTMLImageElement> {
+    width?: number;
+    height?: number;
     alt?: string;
     loading?: 'lazy' | 'eager';
 }
 
 /** Link options */
 interface LinkOptions extends BaseOptions<HTMLAnchorElement> {
+    rel?: string;
+    download?: string | boolean;
     href: string;
     target?: string;
 }
@@ -368,19 +493,17 @@ interface TabItem {
 }
 
 /** Tab button options */
-interface TabButtonOptions extends BaseOptions<HTMLAnchorElement> {
+interface TabButtonOptions extends Pick<StylingOptions, 'className' | 'style'> {
     padding?: Spacing;
 }
 
 /** Tab panel options */
-interface TabPanelOptions extends BaseOptions {
-    padding?: Spacing;
-}
+type TabPanelOptions = TabButtonOptions & LayoutSpacing;
 
 /** Tabs options */
-interface TabsOptions extends BaseOptions {
+interface TabsOptions extends LayoutOptions {
+    label?: string;
     activeIndex?: number;
-    gap?: Spacing;
     tab?: TabButtonOptions;
     panel?: TabPanelOptions;
     onchange?: EventHandler<HTMLDivElement>;
@@ -434,12 +557,11 @@ class ClientApp {
     private static readonly emptyValueAttrs = new Set(['alt', 'value']);
 
     // State
-    private dropdownInitialized = false;
+    private bindings = new Map<string, Binding[]>();
+    private bindingCounter = 0;
     private elementIdCounter = 0;
-    private hasNav = false;
-    private hasSidebar = false;
-    private navVisibilityInitialized = false;
-    private sidebarVisibilityInitialized = false;
+    private navInitialized = false;
+    private sidebarInitialized = false;
 
     // ========================================
     // CONSTRUCTOR & LIFECYCLE
@@ -455,9 +577,7 @@ class ClientApp {
         this.toastContainer = this.get('toast')!;
 
         // Ensures child classes initialize before start
-        setTimeout(() => {
-            this.init();
-        }, 0);
+        queueMicrotask(() => this.init());
     }
 
     /** Start the app - override this in your app */
@@ -472,167 +592,143 @@ class ClientApp {
     /** Initialize the app */
     private init(): void {
         if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', () => {
-                this.start();
-                this.initHashNavigation();
-            });
-        } else {
-            this.start();
-            this.initHashNavigation();
+            document.addEventListener('DOMContentLoaded', () => this.init(), { once: true });
+            return;
         }
+        this.start();
+        const navigate = () => this.onHashChange?.(this.getHash());
+        window.addEventListener('hashchange', navigate);
+        navigate();
     }
 
     // ========================================
     // PRIVATE UTILITIES
     // ========================================
 
-    /** Add event listener to element with common setup */
-    private addEventListener<T extends HTMLElement = HTMLElement>(element: HTMLElement | null, handler: (el: T, e: Event) => void, event: string = 'click'): void {
-        if (!element) return;
+    /** A marker belongs to this render, even when ids are reused. Discard unused markup after this turn. */
+    private prepare(options: StylingOptions & { [bindingKey]?: string }, bind: Binding): void {
+        const marker = options[bindingKey] ??= String(++this.bindingCounter);
+        if (!this.bindings.size) queueMicrotask(() => this.bindings.clear());
+        const list = this.bindings.get(marker) ?? [];
+        list.push(bind);
+        this.bindings.set(marker, list);
+    }
 
-        element.addEventListener(event, (e) => {
-            // currentTarget: the bound element, not a clicked child (e.target)
-            const el = e.currentTarget as T;
-            // Only prevent default for links and form elements
-            const tagName = el.tagName.toLowerCase();
-            if (tagName === 'a' || tagName === 'button' || tagName === 'form') {
-                e.preventDefault();
+    /** Bind a freshly inserted fragment. The kit's insertion helpers call this automatically. */
+    bind(root: ParentNode): void {
+        for (const el of root.querySelectorAll<HTMLElement>('[data-kit-bind]')) {
+            const bindings = this.bindings.get(el.dataset.kitBind!);
+            delete el.dataset.kitBind;
+            bindings?.forEach((bind) => bind(el));
+        }
+    }
+
+    private render(el: HTMLElement, html: string, append = false): void {
+        const interactive = html.includes('data-kit-bind=');
+        if (!append) {
+            el.innerHTML = html;
+            if (interactive) this.bind(el);
+        } else if (interactive) {
+            const template = document.createElement('template');
+            template.innerHTML = html;
+            this.bind(template.content);
+            el.append(template.content);
+        } else {
+            el.insertAdjacentHTML('beforeend', html);
+        }
+    }
+
+    /** Rebuilds can switch from numeric lengths to presets or CSS defaults. */
+    private applyMenuLayout(el: HTMLElement, name: 'nav' | 'sidebar', options: MenuOptions): void {
+        const { className, style } = this.normalizeLayout({ ...options }, name === 'nav' ? 'native' : 'stack');
+        el.className = [name, className].filter(Boolean).join(' ');
+        if (style) el.setAttribute('style', style);
+        else el.removeAttribute('style');
+    }
+
+    /** Only relative links, web URLs and explicit non-script schemes. */
+    private checkUrl(value: string, image = false): string {
+        if (image && /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i.test(value)) return value;
+        const { protocol } = new URL(value, 'https://localhost/');
+        const allowed = image ? ['https:', 'http:', 'blob:'] : ['https:', 'http:', 'mailto:', 'tel:'];
+        if (!allowed.includes(protocol)) throw new TypeError('Unsupported URL scheme');
+        return value;
+    }
+
+    private buildAttrs<T extends object>(options: T & StylingOptions & { [bindingKey]?: string }, mainClass?: string): string {
+        const { className, attrs, ...rest } = options;
+        const values: Record<string, unknown> = { ...attrs, ...rest };
+        const classes = [mainClass, className].filter(Boolean).join(' ');
+        if (classes) values.class = classes;
+
+        let result = options[bindingKey] ? ` data-kit-bind="${options[bindingKey]}"` : '';
+        for (const [key, value] of Object.entries(values)) {
+            if (value == null || typeof value === 'function') continue;
+            const name = key.toLowerCase();
+            if (name === 'data-kit-bind' || !/^[a-z_:][a-z0-9_.:-]*$/.test(name) || /^(on|srcdoc$|formaction$|action$|xlink:href$|srcset$)/.test(name)) {
+                throw new TypeError('Invalid attribute name');
             }
-            handler(el, e);
-        });
-
-        // Set cursor pointer for clickable elements
-        if (event === 'click') {
-            element.style.cursor = 'pointer';
+            if (value === '' && !ClientApp.emptyValueAttrs.has(name)) continue;
+            if (typeof value === 'boolean' && !/^(aria|data)-/.test(name)) {
+                if (value) result += ` ${key}`;
+                continue;
+            }
+            const text = String(value);
+            if (name === 'href' || name === 'src') this.checkUrl(text, name === 'src');
+            result += ` ${key}="${this.escapeHtml(text)}"`;
         }
+        return result;
     }
 
-    /** Add event listener with timeout */
-    private addDelayedEventListener<T extends HTMLElement = HTMLElement>(id: string, handler: (el: T, e: Event) => void, event: string = 'click'): void {
-        setTimeout(() => {
-            const element = this.get(id);
-            this.addEventListener<T>(element, handler, event);
-        }, 0);
-    }
-
-    /** Apply className and style directly to DOM element */
-    private applyStyleToElement<T extends StylingOptions>(
-        el: HTMLElement,
-        options: T & NormalizedAttrs,
-        mainClass?: string
-    ): void {
-        if (options.className) {
-            el.className = mainClass ? `${mainClass} ${options.className}` : options.className;
-        } else if (mainClass) {
-            el.className = mainClass;
-        }
-
-        if (options.style) {
-            el.setAttribute('style', options.style);
-        }
-    }
-
-    /** Build HTML attributes from normalized options (converts className to class) */
-    private buildAttrs<T extends StylingOptions>(options: T, mainClass?: string): string {
-        // Handle BaseOptions case (convert className to class, exclude onclick)
-        const processedAttrs: Record<string, any> = { ...options };
-
-        // mainClass join with className (empty className, e.g. from [false && 'x'], adds nothing)
-        const className = [mainClass, processedAttrs.className].filter(Boolean).join(' ');
-        delete processedAttrs.className;
-        if (className) processedAttrs.class = className;
-        // Remove onclick from attributes if present
-        if ('onclick' in processedAttrs) {
-            delete processedAttrs.onclick;
-        }
-
-        const result = Object.entries(processedAttrs)
-            // Skip absent values and unprocessed handlers (a function is never a valid attribute value);
-            // '' means absent too (e.g. `disabled: ''` stays off), except where an empty value differs from none
-            .filter(
-                ([key, value]) =>
-                    value !== undefined &&
-                    value !== null &&
-                    typeof value !== 'function' &&
-                    (value !== '' || ClientApp.emptyValueAttrs.has(key))
-            )
-            .map(([key, value]) => {
-                if (value === true) return key; // for checked, selected, disabled etc.
-                if (value === false) return ''; // skip false attributes
-                return `${key}="${value}"`;
-            })
-            .filter(Boolean)
-            .join(' ');
-
-        return result ? ' ' + result : '';
-    }
-
-    /** Create navigation item HTML; onclick goes to bindings (the id is always set by nav()/sidebar()) */
-    private createNavItem(text: string, options: NavItemOptions, mainClass: string, bindings: MenuBindings): string {
-        const { active, type = 'default', onclick, ...baseOptions } = options;
-        const normalizedOptions = this.normalizeOptions(baseOptions);
-        if (onclick) bindings.set(normalizedOptions.id!, onclick);
-        if (!normalizedOptions.href) normalizedOptions.href = '#';
-        if (active) normalizedOptions['aria-current'] = 'page';
+    private createNavItem(text: string, options: NavItemOptions, mainClass: string): string {
+        const { active, type = 'default', ...baseOptions } = options;
+        const item = this.normalizeOptions(baseOptions);
+        this.processEvent(item, 'nav');
+        if (!item.href) item.href = '#';
+        if (active) item['aria-current'] = 'page';
         const typeClass = type === 'default' ? mainClass : `${mainClass} ${mainClass}-${type}`;
-        const attrs = this.buildAttrs(normalizedOptions, active ? `${typeClass} active` : typeClass);
-        return `<li><a${attrs}>${text}</a></li>`;
-    }
-
-    /** Handle hash change */
-    private handleHashChange(): void {
-        const hash = window.location.hash.slice(1); // Remove #
-        // Call override method if exists
-        if (this.onHashChange) {
-            this.onHashChange(hash);
-        }
-    }
-
-    /** Initialize global dropdown closer (once) */
-    private initDropdownHandler(): void {
-        if (this.dropdownInitialized) return;
-        this.dropdownInitialized = true;
-
-        // Close all dropdowns on outside click
-        document.addEventListener('click', () => {
-            document.querySelectorAll('.dropdown-menu').forEach((menu) => {
-                (menu as HTMLElement).hidden = true;
-            });
-        });
-    }
-
-    /** Initialize hash navigation */
-    private initHashNavigation(): void {
-        // Handle hash changes
-        window.addEventListener('hashchange', () => this.handleHashChange());
-        // Handle initial hash
-        this.handleHashChange();
-    }
-
-    /** Normalize className to string */
-    private normalizeClassName(className: ClassNameOptions): string | undefined {
-        if (!className) return undefined;
-        if (typeof className === 'string') return className;
-
-        if (Array.isArray(className)) {
-            return className.flat().filter(Boolean).join(' ') || undefined;
-        }
-
-        return className;
+        const attrs = this.buildAttrs(item, active ? `${typeClass} active` : typeClass);
+        return `<li><a${attrs}>${this.escapeHtml(text)}</a></li>`;
     }
 
     /** Normalize options className and style to string */
     private normalizeOptions<T extends StylingOptions>(options?: T): T & NormalizedAttrs {
         const normalizedOptions = { ...options };
 
-        if (normalizedOptions.className) {
-            normalizedOptions.className = this.normalizeClassName(normalizedOptions.className);
+        if (Array.isArray(normalizedOptions.className)) {
+            normalizedOptions.className = normalizedOptions.className.filter(Boolean).join(' ') || undefined;
         }
         if (normalizedOptions.style) {
             normalizedOptions.style = this.normalizeStyle(normalizedOptions.style);
         }
 
-        return normalizedOptions! as T & NormalizedAttrs;
+        return normalizedOptions as T & NormalizedAttrs;
+    }
+
+    /** Consume layout options before building attributes. Explicit styles keep precedence. */
+    private normalizeLayout<T extends StylingOptions & LayoutSpacing>(
+        options: T,
+        layout: 'stack' | 'native' = 'stack'
+    ) {
+        const { gap, padding, ...attrs } = options;
+        const result = this.normalizeOptions(attrs);
+        const classes: string[] = [];
+        const styles: string[] = [];
+        if (gap !== undefined && layout === 'stack') classes.push('stack');
+        for (const property of ['gap', 'padding'] as const) {
+            const size = property === 'gap' ? gap : padding;
+            if (size === undefined) continue;
+            const token = size === 0 ? 'none' : size;
+            if (isPreset(token)) {
+                if (property === 'padding') classes.push(token === 'none' ? 'p-0' : `p-${token}`);
+                else classes.push(`gap-${token}`);
+            } else {
+                styles.push(`${property}: ${resolveSpacing(size, property)}`);
+            }
+        }
+        if (classes.length) result.className = [...classes, result.className].filter(Boolean).join(' ');
+        if (styles.length) result.style = [...styles, result.style].filter(Boolean).join('; ');
+        return result;
     }
 
     /** Normalize style to string */
@@ -647,72 +743,45 @@ class ClientApp {
             .map(([key, value]) => {
                 // camelCase -> kebab-case
                 const cssKey = key.replace(/[A-Z]/g, (match) => `-${match.toLowerCase()}`);
-                return `${cssKey}: ${value}`;
+                return `${cssKey}: ${styleValue(key, value)}`;
             })
             .join('; ');
 
         return cssString || undefined;
     }
 
-    /** Process event handler and mutate, generate ID if needed */
-    private processEvent<T extends StylingOptions>(
-        options: T,
-        defaultPrefix?: string,
-        handlerKey: string = 'onclick',
-        eventType: string = 'click'
-    ): void {
-        if (!options[handlerKey]) return;
-
-        if (!options.id) {
-            options.id = this.generateId(defaultPrefix);
-        }
-
-        this.addDelayedEventListener(options.id, options[handlerKey], eventType);
-
-        delete options[handlerKey];
+    private processEvent(options: StylingOptions, prefix: string, event = 'click'): void {
+        const key = 'on' + event;
+        const attrs = options as Record<string, unknown>;
+        const handler = attrs[key];
+        if (typeof handler !== 'function') return;
+        options.id ||= this.generateId(prefix);
+        this.prepare(options, el => {
+            const click = event === 'click';
+            if (click && el.tagName !== 'BUTTON' && el.tagName !== 'A') el.classList.add('cursor-pointer');
+            el.addEventListener(event, e => {
+                if (click && el.tagName === 'A') e.preventDefault();
+                handler(el, e);
+            });
+        });
+        delete attrs[key];
     }
 
-    /**
-     * Replace menu HTML and bind its items right away: menus are rebuilt on navigation, and a binding after the task
-     * would leave a click during a long same-task page render on a bare href="#"; keyboard focus stays on the same id
-     */
-    private setMenuHtml(container: HTMLElement, html: string, bindings: MenuBindings): void {
+    private setMenuHtml(container: HTMLElement, html: string): void {
         const focusedId = container.contains(document.activeElement) ? document.activeElement!.id : '';
-        container.innerHTML = html;
-        // Looked up inside this menu: an element with the same id elsewhere (e.g. in the other menu) keeps its own handler
-        const find = (id: string): HTMLElement | null => container.querySelector(`#${CSS.escape(id)}`);
-        bindings.forEach((handler, id) => this.addEventListener<HTMLAnchorElement>(find(id), handler));
-        // Focus last: a focusin listener may rebuild the menu, and bindings made after that would land on its new items
-        if (focusedId) find(focusedId)?.focus({ preventScroll: true });
-    }
-
-    /** Update element content (text or HTML) */
-    private updateContent(id: string, content: string, isHtml: boolean = false): boolean {
-        const element = this.get(id);
-        if (element) {
-            if (isHtml) {
-                element.innerHTML = content;
-            } else {
-                element.textContent = content;
-            }
-            return true;
-        }
-        return false;
+        this.render(container, html);
+        if (focusedId) container.querySelector<HTMLElement>(`#${CSS.escape(focusedId)}`)?.focus({ preventScroll: true });
     }
 
     /** Update layout based on visible components */
     private updateLayout(): void {
+        const nav = !this.navContainer.hidden;
+        const sidebar = !this.sidebarContainer.hidden;
         let layout: Layout = 'default';
-
-        if (this.hasNav && this.hasSidebar) {
-            layout = 'nav-sidebar';
-        } else if (this.hasNav) {
-            layout = 'nav';
-        } else if (this.hasSidebar) {
-            layout = 'sidebar';
-        }
-
-        this.appContainer.setAttribute('data-layout', layout);
+        if (nav && sidebar) layout = 'nav-sidebar';
+        else if (nav) layout = 'nav';
+        else if (sidebar) layout = 'sidebar';
+        this.appContainer.dataset.layout = layout;
     }
 
     // ========================================
@@ -726,7 +795,7 @@ class ClientApp {
 
     /** Get single query parameter value */
     getParam(key: string): string | null {
-        return new URLSearchParams(window.location.search).get(key);
+        return this.getParams().get(key);
     }
 
     /** Get all query parameters as URLSearchParams object */
@@ -737,15 +806,15 @@ class ClientApp {
     /** Navigate (URL-based) */
     go(url?: string, newTab?: boolean): void {
         if (!url) {
-            newTab ? window.open(location.href, '_blank') : location.reload();
+            newTab ? window.open(location.href, '_blank', 'noopener') : location.reload();
             return;
         }
 
         try {
-            const targetUrl = new URL(url, location.href);
+            const targetUrl = new URL(this.checkUrl(url), location.href);
             const href = targetUrl.href;
 
-            newTab ? window.open(href, '_blank') : (location.href = href);
+            newTab ? window.open(href, '_blank', 'noopener') : (location.href = href);
         } catch {
             console.error('Invalid URL:', url);
         }
@@ -766,23 +835,20 @@ class ClientApp {
     // ========================================
 
     /** Create or rebuild navigation bar; shown by the first call unless toggleNav() came first */
-    nav(options?: NavOptions): void {
-        const { brand, items = [], ...baseOptions } = options || ({} as NavOptions);
-        const normalizedOptions = this.normalizeOptions(baseOptions);
+    nav(options: NavOptions = {}): void {
+        const { brand, items = [], ...baseOptions } = options;
 
-        const bindings: MenuBindings = new Map();
         const navItems: string = items
             .map((item, i) => {
                 const { text, ...itemOptions } = item;
-                const normalizedItemOptions = this.normalizeOptions(itemOptions);
-                normalizedItemOptions.id ||= `nav-item-${i}`; // Also replaces id: '' (handlers are bound by id)
+                itemOptions.id ||= `nav-item-${i}`;
 
-                return this.createNavItem(text, normalizedItemOptions, 'nav-item', bindings);
+                return this.createNavItem(text, itemOptions, 'nav-item');
             })
             .join('');
 
         // Apply className and style to nav element
-        this.applyStyleToElement(this.navContainer, normalizedOptions, 'nav');
+        this.applyMenuLayout(this.navContainer, 'nav', baseOptions);
 
         // Set inner content (the menu is replaced, so keep its horizontal scroll)
         const scrollLeft = this.navContainer.querySelector('.nav-menu')?.scrollLeft ?? 0;
@@ -790,39 +856,33 @@ class ClientApp {
             <div id="nav-brand" class="nav-brand">${brand || ''}</div>
             <ul class="nav-menu">${navItems}</ul>
         `;
-        this.setMenuHtml(this.navContainer, html, bindings);
+        this.setMenuHtml(this.navContainer, html);
         this.navContainer.querySelector('.nav-menu')!.scrollLeft = scrollLeft;
 
-        // Visibility is set once (here or by an earlier toggleNav()): a rebuild, e.g. to mark the current item, keeps it
-        if (!this.navVisibilityInitialized) {
-            this.navVisibilityInitialized = true;
-            this.navContainer.hidden = false;
-            this.hasNav = true;
-            this.updateLayout();
-        }
+        if (!this.navInitialized) this.toggleNav(true);
     }
 
     /** Create or rebuild sidebar; shown by the first call unless toggleSidebar() came first */
     sidebar(options: SidebarOptions): void {
         const { brand, sections, ...baseOptions } = options;
-        const normalizedOptions = this.normalizeOptions(baseOptions);
 
-        const bindings: MenuBindings = new Map();
         const content = sections
             .map((section, i) => {
+                const sectionAttrs = this.buildAttrs(
+                    this.normalizeLayout({ gap: section.gap, padding: section.padding }), 'sidebar-section'
+                );
                 const items = section.items
                     .map((item, j) => {
                         const { text, ...itemOptions } = item;
-                        const normalizedItemOptions = this.normalizeOptions(itemOptions);
-                        normalizedItemOptions.id ||= `sidebar-${i}-${j}`; // Also replaces id: '' (handlers are bound by id)
+                        itemOptions.id ||= `sidebar-${i}-${j}`;
 
-                        return this.createNavItem(text, normalizedItemOptions, 'sidebar-item', bindings);
+                        return this.createNavItem(text, itemOptions, 'sidebar-item');
                     })
                     .join('');
 
                 return `
-                <div class="sidebar-section">
-                    ${section.title ? `<div class="sidebar-title">${section.title}</div>` : ''}
+                <div${sectionAttrs}>
+                    ${section.title ? `<div class="sidebar-title">${this.escapeHtml(section.title)}</div>` : ''}
                     <ul class="sidebar-menu">${items}</ul>
                 </div>
             `;
@@ -830,34 +890,26 @@ class ClientApp {
             .join('');
 
         // Apply className and style to sidebar element
-        this.applyStyleToElement(this.sidebarContainer, normalizedOptions, 'sidebar');
+        this.applyMenuLayout(this.sidebarContainer, 'sidebar', baseOptions);
 
         // Set inner content
         const brandHtml = brand ? `<div id="sidebar-brand" class="sidebar-brand">${brand}</div>` : '';
-        this.setMenuHtml(this.sidebarContainer, `${brandHtml}${content}`, bindings);
+        this.setMenuHtml(this.sidebarContainer, `${brandHtml}${content}`);
 
-        // Visibility is set once (here or by an earlier toggleSidebar()): a rebuild, e.g. to mark the current item, keeps it
-        if (!this.sidebarVisibilityInitialized) {
-            this.sidebarVisibilityInitialized = true;
-            this.sidebarContainer.hidden = false;
-            this.hasSidebar = true;
-            this.updateLayout();
-        }
+        if (!this.sidebarInitialized) this.toggleSidebar(true);
     }
 
     /** Toggle navigation bar visibility */
     toggleNav(visible?: boolean): void {
-        this.navVisibilityInitialized = true;
+        this.navInitialized = true;
         this.navContainer.hidden = visible !== undefined ? !visible : !this.navContainer.hidden;
-        this.hasNav = !this.navContainer.hidden;
         this.updateLayout();
     }
 
     /** Toggle sidebar visibility */
     toggleSidebar(visible?: boolean): void {
-        this.sidebarVisibilityInitialized = true;
+        this.sidebarInitialized = true;
         this.sidebarContainer.hidden = visible !== undefined ? !visible : !this.sidebarContainer.hidden;
-        this.hasSidebar = !this.sidebarContainer.hidden;
         this.updateLayout();
     }
 
@@ -865,9 +917,22 @@ class ClientApp {
     // CONTENT MANAGEMENT
     // ========================================
 
+    private applyLayout(el: HTMLElement, { gap, padding }: LayoutSpacing): void {
+        const spacing = gap === undefined ? '' : resolveSpacing(gap, 'gap');
+        const inset = padding === undefined ? '' : resolveSpacing(padding, 'padding');
+        el.classList.toggle('stack', gap !== undefined);
+        el.style.gap = spacing;
+        el.style.padding = inset;
+    }
+
+    /** Configure direct children across append()/html() calls. main() restores CSS defaults. */
+    main(options: LayoutSpacing = {}): void {
+        this.applyLayout(this.mainContainer, options);
+    }
+
     /** Append HTML content */
     append(content: string): void {
-        this.mainContainer.insertAdjacentHTML('beforeend', content);
+        this.render(this.mainContainer, content, true);
     }
 
     /** Clear main content */
@@ -877,12 +942,13 @@ class ClientApp {
 
     /** Set main HTML content (replaces existing) */
     html(content: string): void {
-        this.mainContainer.innerHTML = content;
+        this.render(this.mainContainer, content);
     }
 
     /** Set overlay HTML content (replaces existing) */
-    overlay(content: string): void {
-        this.overlayContainer.innerHTML = content;
+    overlay(content: string, options: LayoutSpacing = {}): void {
+        this.applyLayout(this.overlayContainer, options);
+        this.render(this.overlayContainer, content);
     }
 
     /** Set page title */
@@ -892,7 +958,7 @@ class ClientApp {
 
     /** Convert line breaks to <br> tags */
     br(text: string): string {
-        return text.replace(/\r?\n/g, '<br>');
+        return this.escapeHtml(text).replace(/\r?\n/g, '<br>');
     }
 
     // ========================================
@@ -900,9 +966,9 @@ class ClientApp {
     // ========================================
 
     /** Create a div element */
-    div(content: string, options?: BaseOptions): string {
-        const normalizedOptions = this.normalizeOptions(options);
-        this.processEvent(normalizedOptions, 'div', 'onclick', 'click');
+    div(content: string, options: LayoutOptions = {}): string {
+        const normalizedOptions = this.normalizeLayout(options);
+        this.processEvent(normalizedOptions, 'div');
         const attrs = this.buildAttrs(normalizedOptions);
         return `<div${attrs}>${content}</div>`;
     }
@@ -910,15 +976,16 @@ class ClientApp {
     /** Create a link element */
     link(text: string, options: LinkOptions): string {
         const normalizedOptions = this.normalizeOptions(options);
-        this.processEvent(normalizedOptions, 'link', 'onclick', 'click');
+        this.processEvent(normalizedOptions, 'link');
+        if (normalizedOptions.target === '_blank') normalizedOptions.rel = 'noopener ' + (normalizedOptions.rel || '');
         const attrs = this.buildAttrs(normalizedOptions);
-        return `<a${attrs}>${text}</a>`;
+        return `<a${attrs}>${this.escapeHtml(text)}</a>`;
     }
 
     /** Create an ordered list */
-    ol(items: string[], options?: BaseOptions): string {
-        const normalizedOptions = this.normalizeOptions(options);
-        this.processEvent(normalizedOptions, 'ol', 'onclick', 'click');
+    ol(items: string[], options: LayoutOptions = {}): string {
+        const normalizedOptions = this.normalizeLayout(options);
+        this.processEvent(normalizedOptions, 'ol');
         const listItems = items.map((item) => `<li>${item}</li>`).join('');
         const attrs = this.buildAttrs(normalizedOptions);
         return `<ol${attrs}>${listItems}</ol>`;
@@ -927,15 +994,15 @@ class ClientApp {
     /** Create a span element */
     span(content: string, options?: BaseOptions): string {
         const normalizedOptions = this.normalizeOptions(options);
-        this.processEvent(normalizedOptions, 'span', 'onclick', 'click');
+        this.processEvent(normalizedOptions, 'span');
         const attrs = this.buildAttrs(normalizedOptions);
         return `<span${attrs}>${content}</span>`;
     }
 
     /** Create an unordered list */
-    ul(items: string[], options?: BaseOptions): string {
-        const normalizedOptions = this.normalizeOptions(options);
-        this.processEvent(normalizedOptions, 'ul', 'onclick', 'click');
+    ul(items: string[], options: LayoutOptions = {}): string {
+        const normalizedOptions = this.normalizeLayout(options);
+        this.processEvent(normalizedOptions, 'ul');
         const listItems = items.map((item) => `<li>${item}</li>`).join('');
         const attrs = this.buildAttrs(normalizedOptions);
         return `<ul${attrs}>${listItems}</ul>`;
@@ -945,11 +1012,12 @@ class ClientApp {
     // TYPOGRAPHY
     // ========================================
 
-    /** Create inline or block code */
-    code(content: string, options?: CodeOptions): string {
-        const { language, block = false, ...baseOptions } = options || ({} as CodeOptions);
+    /** Code is always text. */
+    code(content: string, options: CodeOptions = {}): string {
+        const { language, block = false, ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions(baseOptions);
 
+        content = this.escapeHtml(content);
         if (block) {
             // Block code with <pre><code>
             const codeClass = language ? `language-${language}` : undefined;
@@ -966,18 +1034,20 @@ class ClientApp {
     /** Create a heading */
     heading(text: string, level: HeadingLevel = 2, options?: BaseOptions): string {
         const normalizedOptions = this.normalizeOptions(options);
-        this.processEvent(normalizedOptions, 'heading', 'onclick', 'click');
+        this.processEvent(normalizedOptions, 'heading');
         const attrs = this.buildAttrs(normalizedOptions);
-        return `<h${level}${attrs}>${text}</h${level}>`;
+        if (!Number.isInteger(level) || level < 1 || level > 6) throw new RangeError('Invalid heading level');
+        return `<h${level}${attrs}>${this.escapeHtml(text)}</h${level}>`;
     }
 
     /** Create a separator (horizontal rule) */
     separator(size: Spacing = 'm', options?: StylingOptions): string {
+        const space = resolveSpacing(size, 'separator');
         const defaultStyle: StyleOptions = {
             border: 'none',
             borderTop: '1px solid var(--border)',
-            marginTop: `var(--space-${size})`,
-            marginBottom: `var(--space-${size})`,
+            marginTop: space,
+            marginBottom: space,
         };
         const normalizedOptions = this.normalizeOptions({ ...options, style: options?.style || defaultStyle });
         const attrs = this.buildAttrs(normalizedOptions);
@@ -986,20 +1056,21 @@ class ClientApp {
 
     /** Create a spacer */
     spacer(size: Spacing = 'm', options?: StylingOptions): string {
+        const height = resolveSpacing(size, 'spacer');
         const normalizedOptions = this.normalizeOptions({
             ...options,
-            style: options?.style || { height: `var(--space-${size})` },
+            style: options?.style || { height },
         });
         const attrs = this.buildAttrs(normalizedOptions);
         return `<div${attrs}></div>`;
     }
 
-    /** Create a text block with optional styling */
+    /** Render plain text. Use div or span to compose trusted markup. */
     text(content: string, options?: BaseOptions): string {
         const normalizedOptions = this.normalizeOptions(options);
-        this.processEvent(normalizedOptions, 'text', 'onclick', 'click');
+        this.processEvent(normalizedOptions, 'text');
         const attrs = this.buildAttrs(normalizedOptions);
-        return `<p${attrs}>${content}</p>`;
+        return `<p${attrs}>${this.escapeHtml(content)}</p>`;
     }
 
     // ========================================
@@ -1007,10 +1078,10 @@ class ClientApp {
     // ========================================
 
     /** Create an accordion */
-    accordion(items: AccordionItem[], options?: BaseOptions): string {
-        const normalizedOptions = this.normalizeOptions(options);
+    accordion(items: AccordionItem[], options: LayoutOptions = {}): string {
+        const normalizedOptions = this.normalizeLayout(options);
         if (!normalizedOptions.id) normalizedOptions.id = this.generateId('accordion');
-        this.processEvent(normalizedOptions, 'accordion', 'onclick', 'click');
+        this.processEvent(normalizedOptions, 'accordion');
 
         const accordionItems = items
             .map((item, index) => {
@@ -1021,10 +1092,10 @@ class ClientApp {
                     open: item.open,
                 });
                 const titleAttrs = this.buildAttrs(this.normalizeOptions(item.titleOptions), 'accordion-title');
-                const contentAttrs = this.buildAttrs(this.normalizeOptions(item.contentOptions), 'accordion-content');
+                const contentAttrs = this.buildAttrs(this.normalizeLayout(item.contentOptions ?? {}), 'accordion-content');
                 return `
                     <details${detailsAttrs}>
-                        <summary${titleAttrs}>${item.title}</summary>
+                        <summary${titleAttrs}>${this.escapeHtml(item.title)}</summary>
                         <div${contentAttrs}>${item.content}</div>
                     </details>
                 `;
@@ -1037,28 +1108,34 @@ class ClientApp {
     }
 
     /** Create a card container */
-    card(content: string, options?: BaseOptions): string {
-        const normalizedOptions = this.normalizeOptions(options);
-        this.processEvent(normalizedOptions, 'card', 'onclick', 'click');
+    card(content: string, options: LayoutOptions = {}): string {
+        const normalizedOptions = this.normalizeLayout(options);
+        this.processEvent(normalizedOptions, 'card');
         const attrs = this.buildAttrs(normalizedOptions, 'card');
         return `<div${attrs}>${content}</div>`;
     }
 
+    /** Vertical group, with an optional shorthand for the gap. */
+    stack(content: string | readonly string[], options: Spacing | LayoutOptions = 'm'): string {
+        const settings = typeof options === 'object' && options !== null ? options : { gap: options };
+        const { gap = 'm', ...attrs } = settings;
+        return this.div(typeof content === 'string' ? content : content.join(''), { ...attrs, gap });
+    }
+
     /** Create a flex container */
-    flex(items: string[], options?: FlexOptions): string {
-        const { gap = 'm', direction = 'row', ...baseOptions } = options || ({} as FlexOptions);
-        const normalizedOptions = this.normalizeOptions(baseOptions);
-        this.processEvent(normalizedOptions, 'flex', 'onclick', 'click');
-        const mainClass = gap === 'none' ? `flex flex-${direction}` : `flex flex-${direction} gap-${gap}`;
-        const attrs = this.buildAttrs(normalizedOptions, mainClass);
+    flex(items: string[], options: FlexOptions = {}): string {
+        const { gap = 'm', direction = 'row', ...baseOptions } = options;
+        const normalizedOptions = this.normalizeLayout({ ...baseOptions, gap }, 'native');
+        this.processEvent(normalizedOptions, 'flex');
+        const attrs = this.buildAttrs(normalizedOptions, `flex flex-${direction}`);
         return `<div${attrs}>${items.join('')}</div>`;
     }
 
     /** Create a grid layout */
-    grid(items: string[], options?: GridOptions): string {
-        const { columns = 3, ...baseOptions } = options || ({} as GridOptions);
-        const normalizedOptions = this.normalizeOptions(baseOptions);
-        this.processEvent(normalizedOptions, 'grid', 'onclick', 'click');
+    grid(items: string[], options: GridOptions = {}): string {
+        const { columns = 3, ...baseOptions } = options;
+        const normalizedOptions = this.normalizeLayout(baseOptions, 'native');
+        this.processEvent(normalizedOptions, 'grid');
         const attrs = this.buildAttrs(normalizedOptions, `grid grid-${columns}`);
         return `<div${attrs}>${items.join('')}</div>`;
     }
@@ -1067,7 +1144,7 @@ class ClientApp {
     canvas(options?: CanvasOptions): string {
         const normalizedOptions = this.normalizeOptions(options);
         if (!normalizedOptions.id) normalizedOptions.id = this.generateId('canvas');
-        this.processEvent(normalizedOptions, 'canvas', 'onclick', 'click');
+        this.processEvent(normalizedOptions, 'canvas');
         const attrs = this.buildAttrs(normalizedOptions);
         return `<canvas${attrs}></canvas>`;
     }
@@ -1077,7 +1154,17 @@ class ClientApp {
         const normalizedOptions = this.normalizeOptions({ ...options, src });
         if (normalizedOptions.alt === undefined) normalizedOptions.alt = '';
         if (normalizedOptions.loading === undefined) normalizedOptions.loading = 'lazy';
-        this.processEvent(normalizedOptions, 'img', 'onclick', 'click');
+        if (normalizedOptions.onclick) {
+            normalizedOptions.role ??= 'button';
+            normalizedOptions.tabindex ??= 0;
+            this.prepare(normalizedOptions, (el) => el.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    el.click();
+                }
+            }));
+        }
+        this.processEvent(normalizedOptions, 'img');
         const attrs = this.buildAttrs(normalizedOptions);
         return `<img${attrs}>`;
     }
@@ -1085,21 +1172,18 @@ class ClientApp {
     /** Create a spinner */
     spinner(options?: BaseOptions): string {
         const normalizedOptions = this.normalizeOptions(options);
-        this.processEvent(normalizedOptions, 'spinner', 'onclick', 'click');
+        this.processEvent(normalizedOptions, 'spinner');
         const attrs = this.buildAttrs(normalizedOptions, 'spinner');
         return `<div${attrs}></div>`;
     }
 
     /** Create a table */
-    table(rows: string[] | string[][], options?: TableOptions): string {
-        const { headers, styles, id, ...tableOptions } = options || ({} as TableOptions);
-        const normalizedOptions = this.normalizeOptions(tableOptions);
+    table(rows: string[] | string[][], options: TableOptions = {}): string {
+        const { headers, styles, id, ...tableOptions } = options;
         const wrapperId = id || this.generateId('table');
         const tableId = `${wrapperId}-table`;
-
-        // onclick goes to table (bound to its predictable id)
-        normalizedOptions.id = tableId;
-        this.processEvent(normalizedOptions, 'table', 'onclick', 'click');
+        const normalizedOptions = this.normalizeOptions({ ...tableOptions, id: tableId });
+        this.processEvent(normalizedOptions, 'table');
 
         // Normalize rows to string[][]
         const normalizedRows: string[][] = Array.isArray(rows[0])
@@ -1111,11 +1195,11 @@ class ClientApp {
             ? `<colgroup>${styles.map((s) => {
                 if (!s) return '<col>';
                 const style = this.normalizeStyle(s);
-                return style ? `<col style="${style}">` : '<col>';
+                return style ? `<col style="${this.escapeHtml(style)}">` : '<col>';
             }).join('')}</colgroup>`
             : '';
 
-        const headerRow = headers ? headers.map((h) => `<th>${h}</th>`).join('') : '';
+        const headerRow = headers ? headers.map((h) => `<th scope="col">${this.escapeHtml(h)}</th>`).join('') : '';
         const bodyRows = normalizedRows
             .map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`)
             .join('');
@@ -1125,221 +1209,149 @@ class ClientApp {
         const tableAttrs = this.buildAttrs(normalizedOptions, 'table');
 
         return `
-            <div id="${wrapperId}" class="table-wrapper">
+            <div id="${this.escapeHtml(wrapperId)}" class="table-wrapper">
                 <table${tableAttrs}>
                     ${colgroup}
                     ${headers ? `<thead><tr>${headerRow}</tr></thead>` : ''}
-                    <tbody id="${tableId}-body">${bodyRows}</tbody>
+                    <tbody id="${this.escapeHtml(tableId)}-body">${bodyRows}</tbody>
                 </table>
             </div>
         `;
     }
 
-    /** Create tabs */
-    tabs(items: TabItem[], options?: TabsOptions): string {
-        const {
-            gap = 'none',
-            tab,
-            panel,
-            activeIndex: initialIndex = 0,
-            onchange,
-            ...baseOptions
-        } = options || ({} as TabsOptions);
-        const normalizedOptions = this.normalizeOptions(baseOptions);
-        if (!normalizedOptions.id) normalizedOptions.id = this.generateId('tabs');
-        // Only the tabs' own change event, not native ones bubbling up from inputs inside panels
-        if (onchange) {
-            normalizedOptions.onchange = (el: HTMLDivElement, e: Event) => {
-                if (e.target === el) onchange(el, e);
-            };
-        }
-        this.processEvent(normalizedOptions, 'tabs', 'onclick', 'click');
-        this.processEvent(normalizedOptions, 'tabs', 'onchange', 'change');
-        const activeIndex = Math.max(0, Math.min(initialIndex, items.length - 1));
+    /** Create tabs with a single keyboard entry point. */
+    tabs(items: TabItem[], options: TabsOptions = {}): string {
+        const { gap, tab, panel, activeIndex = 0, label = 'Tabs', onchange, ...base } = options;
+        const group = this.normalizeLayout(base);
+        const row = this.normalizeLayout({ gap, role: 'tablist', 'aria-label': label }, 'native');
+        const button = this.normalizeLayout({ padding: 's', ...tab }, 'native');
+        const area = this.normalizeLayout({ padding: 'm', ...panel });
+        const index = Number.isInteger(activeIndex) ? Math.max(0, Math.min(activeIndex, items.length - 1)) : 0;
+        const id = group.id ||= this.generateId('tabs');
+        this.prepare(group, (el) => this.bindTabs(el, index));
+        this.processEvent(group, 'tabs');
+        if (onchange) this.prepare(group, (el) => el.addEventListener('change', (event) => {
+            if (event.target === el) onchange(el as HTMLDivElement, event);
+        }));
 
-        // Tab and panel options with defaults
-        const tabPadding = tab?.padding ?? 's';
-        const panelPadding = panel?.padding ?? 'm';
-        const tabOptions = this.normalizeOptions(tab);
-        const panelOptions = this.normalizeOptions(panel);
+        const buttons = items.map((item, i) => {
+            const active = i === index;
+            const attrs = this.buildAttrs({
+                ...button, id: `${id}-tab-${i}`, type: 'button', role: 'tab', tabindex: active ? 0 : -1,
+                'aria-controls': `${id}-panel-${i}`, 'aria-selected': active,
+            }, active ? 'tab active' : 'tab');
+            return `<button${attrs}>${this.escapeHtml(item.label)}</button>`;
+        });
+        const panels = items.map((item, i) => {
+            const attrs = this.buildAttrs({
+                ...area, id: `${id}-panel-${i}`, role: 'tabpanel', tabindex: 0,
+                'aria-labelledby': `${id}-tab-${i}`, hidden: i !== index,
+            }, 'tab-panel');
+            return `<div${attrs}>${item.content}</div>`;
+        });
+        return `<div${this.buildAttrs(group)} data-active-index="${index}">
+            <div${this.buildAttrs(row, 'tabs')}>${buttons.join('')}</div>${panels.join('')}</div>`;
+    }
 
-        setTimeout(() => {
-            const container = this.get(normalizedOptions.id!);
-            if (!container) return;
-
-            const tabsRow = container.querySelector(':scope > .tabs');
-            if (!tabsRow) return;
-
-            container.onclick = (e) => {
-                const tab = (e.target as HTMLElement).closest('.tab');
-                if (!tab || tab.parentElement !== tabsRow) return;
-
-                e.preventDefault();
-                const tabs = tabsRow.querySelectorAll(':scope > .tab');
-                const panels = container.querySelectorAll(':scope > .tab-panel');
-                const index = Array.from(tabs).indexOf(tab);
-
-                // Switch active tab
-                tabs.forEach((t) => t.classList.remove('active'));
-                panels.forEach((p) => ((p as HTMLElement).hidden = true));
-
-                tab.classList.add('active');
-                if (panels[index]) (panels[index] as HTMLElement).hidden = false;
-
-                // Dispatch change event with index in dataset
-                container.dataset.activeIndex = String(index);
-                container.dispatchEvent(new Event('change'));
-            };
-        }, 0);
-
-        // Tabs row class
-        const tabsClass = gap === 'none' ? 'tabs' : `tabs gap-${gap}`;
-
-        // Build tab elements
-        const tabElements = items
-            .map((item, i) => {
-                const isActive = i === activeIndex;
-                const baseClass = isActive ? 'tab active' : 'tab';
-                const paddingClass = tabPadding === 'none' ? '' : `p-${tabPadding}`;
-                const combinedClass = [baseClass, paddingClass, tabOptions.className].filter(Boolean).join(' ');
-                // A button, not <a href="#">: a click before the handler is bound must not navigate to an empty hash
-                const tabAttrs = this.buildAttrs({
-                    type: 'button',
-                    className: combinedClass,
-                    style: tabOptions.style,
-                });
-                return `<button${tabAttrs}>${item.label}</button>`;
-            })
-            .join('');
-
-        // Build panel elements
-        const panels = items
-            .map((item, i) => {
-                const baseClass = 'tab-panel';
-                const paddingClass = panelPadding === 'none' ? '' : `p-${panelPadding}`;
-                const combinedClass = [baseClass, paddingClass, panelOptions.className].filter(Boolean).join(' ');
-                const panelAttrs = this.buildAttrs({
-                    className: combinedClass,
-                    style: panelOptions.style,
-                });
-                return `<div${panelAttrs}${i !== activeIndex ? ' hidden' : ''}>${item.content}</div>`;
-            })
-            .join('');
-
-        const attrs = this.buildAttrs(normalizedOptions);
-
-        return `
-            <div${attrs} data-active-index="${activeIndex}">
-                <div class="${tabsClass}">${tabElements}</div>
-                ${panels}
-            </div>
-        `;
+    private bindTabs(group: HTMLElement, active: number): void {
+        const buttons = group.querySelectorAll<HTMLButtonElement>(':scope > .tabs > .tab');
+        const panels = group.querySelectorAll<HTMLElement>(':scope > .tab-panel');
+        const count = buttons.length;
+        const select = (index: number, selected: boolean) => {
+            const tab = buttons[index];
+            tab.classList.toggle('active', selected);
+            tab.setAttribute('aria-selected', String(selected));
+            tab.tabIndex = selected ? 0 : -1;
+            panels[index].hidden = !selected;
+        };
+        buttons.forEach((button, i) => {
+            button.addEventListener('click', () => {
+                if (active === i) return;
+                select(active, false);
+                select(i, true);
+                active = i;
+                group.dataset.activeIndex = String(i);
+                group.dispatchEvent(new Event('change'));
+            });
+            button.addEventListener('keydown', (event) => {
+                let next: number;
+                switch (event.key) {
+                    case 'ArrowLeft': next = (i + count - 1) % count; break;
+                    case 'ArrowRight': next = (i + 1) % count; break;
+                    case 'Home': next = 0; break;
+                    case 'End': next = count - 1; break;
+                    default: return;
+                }
+                event.preventDefault();
+                buttons[next].focus();
+                buttons[next].click();
+            });
+        });
     }
 
     // ========================================
     // FORMS
     // ========================================
 
-    /** Create a checkbox */
-    checkbox(options: CheckboxOptions): string {
-        const { label, checked, onchange, ...baseOptions } = options;
-        const normalizedOptions = this.normalizeOptions(baseOptions);
-        if (!normalizedOptions.id) normalizedOptions.id = this.generateId('checkbox');
-        const inputId = `${normalizedOptions.id}-input`;
-        const inputOptions: CheckInputBaseOptions = { id: inputId, onchange };
-        this.processEvent(inputOptions, 'checkbox', 'onchange', 'change');
-        const containerAttrs = this.buildAttrs(normalizedOptions, 'checkbox');
-        const inputAttrs = this.buildAttrs({
-            type: 'checkbox',
-            id: inputId,
-            checked,
-        });
-
-        return `
-            <div${containerAttrs}>
-                <input${inputAttrs}>
-                <label for="${inputId}">${label}</label>
-            </div>
-        `;
-    }
-
-    /** Create an input field */
-    input(options?: InputOptions): string {
-        const normalizedOptions = this.normalizeOptions(options);
-        if (!normalizedOptions.type) normalizedOptions.type = 'text';
-        this.processEvent(normalizedOptions, 'input', 'onchange', 'change');
-        this.processEvent(normalizedOptions, 'input', 'oninput', 'input');
-        this.processEvent(normalizedOptions, 'input', 'onfocus', 'focus');
-        this.processEvent(normalizedOptions, 'input', 'onblur', 'blur');
-        this.processEvent(normalizedOptions, 'input', 'onkeydown', 'keydown');
-        const attrs = this.buildAttrs(normalizedOptions, 'input');
-        return `<input${attrs}>`;
-    }
-
-    /** Create a radio button group */
-    radioGroup(options: RadioGroupOptions): string {
-        const { name, options: radioOptions, selected, onchange, ...baseOptions } = options;
-        const normalizedOptions = this.normalizeOptions(baseOptions);
-        // Bound to the container, but el is the changed radio (HTMLInputElement)
-        if (onchange) {
-            normalizedOptions.onchange = (_el: HTMLDivElement, e: Event) => onchange(e.target as HTMLInputElement, e);
+    /** Optional label and hint stay with their control. */
+    private field<T extends FieldOptions>(options: T, tag: 'input' | 'textarea' | 'select', content = ''): string {
+        const { label, hint, gap, padding, ...base } = options;
+        const control: StylingOptions = this.normalizeOptions(base);
+        if (label || hint) control.id ||= this.generateId(tag);
+        const id = control.id || '';
+        const hintId = `${id}-hint`;
+        if (hint) control['aria-describedby'] = [control['aria-describedby'], hintId].filter(Boolean).join(' ');
+        for (const event of ['change', 'input', 'focus', 'blur', 'keydown']) {
+            this.processEvent(control, tag, event);
         }
-        this.processEvent(normalizedOptions, 'radio', 'onchange', 'change');
-        const containerAttrs = this.buildAttrs(normalizedOptions);
-
-        const radios = radioOptions
-            .map((opt) => {
-                const id = `${name}-${opt.value}`;
-                const inputAttrs = this.buildAttrs({
-                    type: 'radio',
-                    name,
-                    id,
-                    value: opt.value,
-                    checked: selected === opt.value,
-                });
-                return `
-                <div class="radio">
-                    <input${inputAttrs}>
-                    <label for="${id}">${opt.text}</label>
-                </div>
-            `;
-            })
-            .join('');
-
-        return `<div${containerAttrs}>${radios}</div>`;
+        const attrs = this.buildAttrs(control, tag);
+        const element = tag === 'input' ? `<input${attrs}>` : `<${tag}${attrs}>${content}</${tag}>`;
+        if (!label && !hint && gap === undefined && padding === undefined) return element;
+        const title = label ? `<label class="label" for="${this.escapeHtml(id)}">${this.escapeHtml(label)}</label>` : '';
+        const note = hint ? this.text(hint, { className: 'sublabel', id: hintId }) : '';
+        return this.stack(title + note + element, { className: 'field', gap: gap === undefined ? 's' : gap, padding });
     }
 
-    /** Create a select dropdown */
+    checkbox(options: CheckboxOptions): string {
+        const { label, checked, onchange, name, value, disabled, required, ...base } = options;
+        const container = this.normalizeLayout(base, 'native');
+        container.id ||= this.generateId('checkbox');
+        const id = `${container.id}-input`;
+        const input = { id, type: 'checkbox', name, value, disabled, checked, required, onchange };
+        this.processEvent(input, 'checkbox', 'change');
+        return `<div${this.buildAttrs(container, 'checkbox')}><input${this.buildAttrs(input)}>
+            <label for="${this.escapeHtml(id)}">${this.escapeHtml(label)}</label></div>`;
+    }
+
+    input(options: InputOptions = {}): string {
+        return this.field({ type: 'text', ...options }, 'input');
+    }
+
+    radioGroup(options: RadioGroupOptions): string {
+        const { name, options: items, selected, onchange, disabled, required, ...base } = options;
+        const group = this.normalizeLayout(base);
+        const radios = items.map(({ value, text }) => {
+            const id = `${name}-${value}`;
+            const input = { id, type: 'radio', name, value, checked: selected === value, disabled, required, onchange };
+            this.processEvent(input, 'radio', 'change');
+            return `<div class="radio"><input${this.buildAttrs(input)}>
+                <label for="${this.escapeHtml(id)}">${this.escapeHtml(text)}</label></div>`;
+        });
+        return `<div${this.buildAttrs(group, 'radio-group')}>${radios.join('')}</div>`;
+    }
+
     select(options: SelectOptions): string {
-        const { options: selectOptions, selected, ...baseOptions } = options;
-        const normalizedOptions = this.normalizeOptions(baseOptions);
-        this.processEvent(normalizedOptions, 'select', 'onchange', 'change');
-        const attrs = this.buildAttrs(normalizedOptions, 'select');
-
-        const optionElements = selectOptions
-            .map((opt) => {
-                const optAttrs = this.buildAttrs({
-                    value: opt.value,
-                    selected: selected === opt.value,
-                });
-                return `<option${optAttrs}>${opt.text}</option>`;
-            })
-            .join('');
-
-        return `<select${attrs}>${optionElements}</select>`;
+        const { options: items, selected, ...base } = options;
+        const content = items.map(({ value, text }) => {
+            const attrs = this.buildAttrs({ value, selected: value === selected });
+            return `<option${attrs}>${this.escapeHtml(text)}</option>`;
+        });
+        return this.field(base, 'select', content.join(''));
     }
 
-    /** Create a textarea */
-    textarea(options?: TextareaOptions): string {
-        const { value, ...baseOptions } = options || ({} as TextareaOptions);
-        const normalizedOptions = this.normalizeOptions(baseOptions);
-        this.processEvent(normalizedOptions, 'textarea', 'onchange', 'change');
-        this.processEvent(normalizedOptions, 'textarea', 'oninput', 'input');
-        this.processEvent(normalizedOptions, 'textarea', 'onfocus', 'focus');
-        this.processEvent(normalizedOptions, 'textarea', 'onblur', 'blur');
-        this.processEvent(normalizedOptions, 'textarea', 'onkeydown', 'keydown');
-        const attrs = this.buildAttrs(normalizedOptions, 'textarea');
-        return `<textarea${attrs}>${value || ''}</textarea>`;
+    textarea(options: TextareaOptions = {}): string {
+        const { value = '', ...base } = options;
+        return this.field(base, 'textarea', this.escapeHtml(value));
     }
 
     // ========================================
@@ -1347,75 +1359,110 @@ class ClientApp {
     // ========================================
 
     /** Create a badge */
-    badge(text: string, options?: BadgeOptions): string {
-        const { type = 'default', ...baseOptions } = options || ({} as BadgeOptions);
+    badge(text: string, options: BadgeOptions = {}): string {
+        const { type = 'default', ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions(baseOptions);
-        this.processEvent(normalizedOptions, 'badge', 'onclick', 'click');
+        this.processEvent(normalizedOptions, 'badge');
         const mainClass = type === 'default' ? 'badge' : `badge badge-${type}`;
         const attrs = this.buildAttrs(normalizedOptions, mainClass);
-        return `<span${attrs}>${text}</span>`;
+        return `<span${attrs}>${this.escapeHtml(text)}</span>`;
     }
 
     /** Create a button */
-    button(text: string, options?: ButtonOptions): string {
-        const { type = 'default', ...baseOptions } = options || ({} as ButtonOptions);
+    button(text: string, options: ButtonOptions = {}): string {
+        const { type = 'default', ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions(baseOptions);
-        this.processEvent(normalizedOptions, 'btn', 'onclick', 'click');
+        this.processEvent(normalizedOptions, 'btn');
         const mainClass = type === 'default' ? 'btn' : `btn btn-${type}`;
         const attrs = this.buildAttrs(normalizedOptions, mainClass);
-        return `<button${attrs}>${text}</button>`;
+        return `<button type="button"${attrs}>${this.escapeHtml(text)}</button>`;
     }
 
-    /** Create a dropdown menu */
-    dropdown(text: string, items: DropdownItem[], options?: OmitKeys<ButtonOptions, 'onclick'>): string {
-        this.initDropdownHandler();
-        const { id, ...baseOptions } = options || ({} as OmitKeys<ButtonOptions, 'onclick'>);
-        const normalizedOptions = this.normalizeOptions(baseOptions);
-        const containerId = id ? id : this.generateId('dropdown');
-        const buttonId = `${containerId}-btn`;
-        const menuId = `${containerId}-menu`;
+    /** Native popovers stay above clipping containers. */
+    dropdown(text: string, items: DropdownItem[], options: DropdownOptions = {}): string {
+        const { id = this.generateId('dropdown'), gap, padding, ...base } = options;
+        const menuId = `${id}-menu`;
+        const menu = this.normalizeLayout({ id: menuId, gap, padding });
+        const container = { id };
+        this.prepare(container, (el) => this.bindDropdown(el));
+        const button = this.button(text ? `${text} ▼` : '▼', {
+            ...base, id: `${id}-btn`, 'aria-controls': menuId, 'aria-expanded': false,
+        });
+        const actions = items.map(({ text, ...item }, i) => {
+            const action = this.normalizeOptions({ id: `${menuId}-item-${i}`, ...item });
+            this.processEvent(action, 'action');
+            return `<button type="button"${this.buildAttrs(action, 'dropdown-item')}>${this.escapeHtml(text)}</button>`;
+        });
+        return `<div${this.buildAttrs(container, 'dropdown')}>${button}
+            <div${this.buildAttrs(menu, 'dropdown-menu')} popover>${actions.join('')}</div></div>`;
+    }
 
-        setTimeout(() => {
-            const button = this.get(buttonId);
-            const menu = this.get(menuId);
-
-            if (button && menu) {
-                // Toggle menu on button click
-                button.onclick = (e) => {
-                    e.stopPropagation();
-                    menu.hidden = !menu.hidden;
-                };
-
-                // Handle item clicks via delegation
-                menu.onclick = (el) => {
-                    const itemEl = (el.target as HTMLElement).closest<HTMLElement>('.dropdown-item');
-                    if (!itemEl) return;
-
-                    const index = Array.from(menu.children).indexOf(itemEl);
-                    items[index]?.onclick?.(itemEl, el);
-                    menu.hidden = true;
-                };
+    private bindDropdown(el: HTMLElement): void {
+        const trigger = el.querySelector('button')!;
+        const menu = el.querySelector<HTMLElement>('.dropdown-menu')!;
+        const actions = () => [...menu.querySelectorAll<HTMLButtonElement>('button:enabled')].filter(button => {
+            const style = getComputedStyle(button);
+            return style.display !== 'none' && style.visibility === 'visible';
+        });
+        const position = (event?: Event) => {
+            if (event?.target === menu) return;
+            const rect = trigger.getBoundingClientRect();
+            const top = rect.bottom + 8;
+            const below = innerHeight - top - 8;
+            const above = rect.top - 16;
+            menu.style.setProperty('--dropdown-space', Math.max(0, above, below) + 'px');
+            const left = Math.min(rect.left, document.documentElement.clientWidth - menu.offsetWidth - 8);
+            const height = menu.offsetHeight;
+            menu.style.left = Math.max(8, left) + 'px';
+            menu.style.top = (height <= below ? top : Math.max(8, rect.top - height - 8)) + 'px';
+        };
+        const close = () => {
+            if (menu.isConnected && menu.matches(':popover-open')) menu.hidePopover();
+            if (trigger.isConnected) trigger.focus({ preventScroll: true });
+        };
+        // Let the browser recognize a click on the trigger during light dismissal.
+        trigger.popoverTargetElement = menu;
+        trigger.addEventListener('click', (event) => {
+            event.preventDefault();
+            if (menu.matches(':popover-open')) return close();
+            menu.showPopover();
+            position();
+            menu.scrollTop = 0;
+            actions()[0]?.focus();
+        });
+        // Removing a popover from the DOM does not fire beforetoggle.
+        const cleanup = () => {
+            observer.disconnect();
+            window.removeEventListener('resize', position);
+            window.removeEventListener('scroll', position, true);
+        };
+        const observer = new MutationObserver(() => { if (!menu.isConnected) cleanup(); });
+        menu.addEventListener('beforetoggle', (event) => {
+            const open = (event as ToggleEvent).newState === 'open';
+            trigger.setAttribute('aria-expanded', String(open));
+            if (open) {
+                observer.observe(document.body, { childList: true, subtree: true });
+                window.addEventListener('resize', position);
+                window.addEventListener('scroll', position, true);
+            } else {
+                cleanup();
             }
-        }, 0);
-
-        const menuItems = items
-            .map((item, index) => {
-                const { text, ...itemOptions } = item;
-                const normalizedItemOptions = this.normalizeOptions(itemOptions);
-                normalizedItemOptions.id ??= `${menuId}-item-${index}`;
-                const itemAttrs = this.buildAttrs(normalizedItemOptions, 'dropdown-item');
-                return `<div${itemAttrs}>${text}</div>`;
-            })
-            .join('');
-
-        const btnText = text ? `${text} ▼` : '▼';
-        const button = this.button(btnText, { id: buttonId, ...normalizedOptions });
-
-        return `
-        <div id="${containerId}" class="dropdown">
-        ${button}<div id="${menuId}" class="dropdown-menu" hidden>${menuItems}</div>
-        </div>
-    `;
+        });
+        menu.addEventListener('click', event => {
+            if ((event.target as Element).closest('button:enabled')) close();
+        }, true);
+        menu.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                close();
+            } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                const items = actions();
+                if (!items.length) return;
+                event.preventDefault();
+                const i = items.indexOf(event.target as HTMLButtonElement);
+                items[(i + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+            }
+        });
     }
 
     // ========================================
@@ -1423,54 +1470,70 @@ class ClientApp {
     // ========================================
 
     /** Create an alert message */
-    alert(content: string, options?: AlertOptions): string {
-        const { type = 'default', ...baseOptions } = options || ({} as AlertOptions);
+    alert(content: string, options: AlertOptions = {}): string {
+        const { type = 'default', ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions(baseOptions);
-        this.processEvent(normalizedOptions, 'alert', 'onclick', 'click');
+        this.processEvent(normalizedOptions, 'alert');
         const mainClass = `alert alert-${type}`;
         const attrs = this.buildAttrs(normalizedOptions, mainClass);
-        return `<div${attrs}>${content}</div>`;
+        return `<div${attrs}>${this.escapeHtml(content)}</div>`;
     }
 
-    /** Close modal dialog */
     closeModal(): void {
+        this.modalContainer.querySelector('dialog')?.close();
+        this.modalContainer.replaceChildren();
         this.modalContainer.hidden = true;
-        this.modalContainer.innerHTML = '';
-        this.modalContainer.onclick = null;
     }
 
-    /** Show modal dialog */
-    modal(content: string, block?: boolean): void {
-        // Clear previous state
-        if (this.modalContainer.onclick) {
-            this.modalContainer.onclick = null;
-        }
-
-        this.modalContainer.innerHTML = `<div class="modal">${content}</div>`;
-
-        this.modalContainer.onclick = (e) => {
-            if (!block && e.target === this.modalContainer) this.closeModal();
-        };
-
+    /** Native focus management, Escape and backdrop dismissal unless blocked. */
+    modal(content: string, options: ModalOptions = {}): void {
+        if (typeof options !== 'object' || !options) throw new TypeError('Use modal(content, { block: true })');
+        const { block, ...attrs } = options;
+        const modal = this.normalizeLayout(attrs);
+        this.processEvent(modal, 'modal');
+        const html = `<dialog${this.buildAttrs(modal, 'modal')}>${content}</dialog>`;
+        this.closeModal();
+        this.render(this.modalContainer, html);
         this.modalContainer.hidden = false;
+        const dialog = this.modalContainer.querySelector('dialog')!;
+        const heading = dialog.querySelector('h1,h2,h3,h4,h5,h6');
+        if (heading && !dialog.hasAttribute('aria-label') && !dialog.hasAttribute('aria-labelledby')) {
+            heading.id ||= this.generateId('modal-title');
+            dialog.setAttribute('aria-labelledby', heading.id);
+        }
+        dialog.addEventListener('cancel', (event) => {
+            if (block) event.preventDefault();
+        });
+        const outside = (e: MouseEvent) => {
+            const rect = dialog.getBoundingClientRect();
+            return e.target === dialog && (e.clientX < rect.left || e.clientX > rect.right ||
+                e.clientY < rect.top || e.clientY > rect.bottom);
+        };
+        let backdrop = false;
+        dialog.addEventListener('pointerdown', (event) => { backdrop = outside(event); });
+        dialog.addEventListener('click', (event) => {
+            if (!block && backdrop && outside(event)) dialog.close();
+        });
+        dialog.addEventListener('close', () => {
+            if (dialog.parentElement === this.modalContainer) this.closeModal();
+        });
+        dialog.showModal();
     }
 
-    /** Show toast notification */
-    toast(content: string, options?: ToastOptions): void {
-        const { type = 'default', duration = 5000 } = options || ({} as ToastOptions);
-
+    toast(content: string, options: ToastOptions = {}): void {
+        const { type = 'default', duration = 5000 } = options;
         const toast = document.createElement('div');
         toast.className = type === 'default' ? 'toast' : `toast toast-${type}`;
-        toast.innerHTML = content;
-
-        toast.ondblclick = () => toast.remove();
-
-        this.toastContainer.appendChild(toast);
-
-        // Auto-remove only if duration is finite and > 0
-        if (duration > 0 && duration !== Infinity) {
-            setTimeout(() => toast.remove(), duration);
-        }
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'toast-close';
+        close.setAttribute('aria-label', 'Dismiss');
+        close.textContent = '×';
+        toast.append(content, close);
+        this.toastContainer.append(toast);
+        let timer: number | undefined;
+        close.onclick = () => { clearTimeout(timer); toast.remove(); };
+        if (duration > 0 && Number.isFinite(duration)) timer = window.setTimeout(() => toast.remove(), duration);
     }
 
     // ========================================
@@ -1518,12 +1581,18 @@ class ClientApp {
 
     /** Update HTML content of an element */
     updateHtml(id: string, html: string): boolean {
-        return this.updateContent(id, html, true);
+        const el = this.get(id);
+        if (!el) return false;
+        this.render(el, html);
+        return true;
     }
 
     /** Update text content of an element */
     updateText(id: string, text: string): boolean {
-        return this.updateContent(id, text, false);
+        const el = this.get(id);
+        if (!el) return false;
+        el.textContent = text;
+        return true;
     }
 
     /** Get input element value */
@@ -1545,7 +1614,7 @@ class ClientApp {
     toggleTheme(theme?: ThemeVariant): ThemeVariant {
         const newTheme = theme ?? (this.getTheme() === 'dark' ? 'light' : 'dark');
         document.documentElement.setAttribute('data-theme', newTheme);
-        localStorage.setItem('theme', newTheme);
+        try { localStorage.setItem('theme', newTheme); } catch { /* Storage is optional. */ }
         return newTheme;
     }
 
@@ -1568,75 +1637,64 @@ class ClientApp {
     // REST API
     // ========================================
 
-    /** Make API request */
-    async api(config: ApiConfig): Promise<any>;
-    async api(url: string, config?: Omit<ApiConfig, 'url'>): Promise<any>;
-    async api(urlOrConfig: string | ApiConfig, config?: Omit<ApiConfig, 'url'>): Promise<any> {
-        const cfg: ApiConfig = typeof urlOrConfig === 'string'
-            ? { url: urlOrConfig, ...config }
-            : urlOrConfig;
-
-        let url = cfg.url;
-        if (cfg.params) {
-            const query = new URLSearchParams(
-                Object.entries(cfg.params)
-                    .filter(([_, v]) => v !== undefined && v !== null && v !== false && v === v)
-                    .map(([k, v]) => [k, String(v)])
-            ).toString();
-            if (query) url += (url.includes('?') ? '&' : '?') + query;
-        }
-
-        const options: RequestInit = {
-            method: cfg.method || 'GET',
-            headers: { 'Content-Type': 'application/json', ...cfg.headers },
-            signal: cfg.signal,
-        };
-
-        if (cfg.data && ['POST', 'PUT', 'PATCH'].includes(options.method!)) {
-            options.body = JSON.stringify(cfg.data);
-        }
-
-        try {
-            const response = await fetch(url, options);
-            const contentType = response.headers.get('content-type');
-
-            if (contentType && contentType.includes('application/json')) {
-                return await response.json();
+    /** Parsed body plus HTTP status. Network, abort and JSON errors propagate. */
+    async apiResult<T = unknown>(url: string, config: ApiConfig = {}): Promise<ApiResult<T>> {
+        const { method = 'GET', data, params, signal, headers } = config;
+        if (params) {
+            const query = new URLSearchParams();
+            for (const [key, value] of Object.entries(params)) {
+                if (value != null && !Number.isNaN(value)) query.append(key, String(value));
             }
-
-            return await response.text();
-        } catch (error) {
-            if (error instanceof DOMException && error.name === 'AbortError') {
-                throw error;
+            if (query.size) {
+                const hash = url.indexOf('#');
+                const path = hash < 0 ? url : url.slice(0, hash);
+                const fragment = hash < 0 ? '' : url.slice(hash);
+                url = path + (path.includes('?') ? '&' : '?') + query + fragment;
             }
-            console.error('API request failed:', error);
-            throw error;
         }
+        const requestHeaders = new Headers(headers);
+        const options: RequestInit = { method, headers: requestHeaders, signal };
+        if (data !== undefined && !['GET', 'HEAD'].includes(method.toUpperCase())) {
+            options.body = JSON.stringify(data);
+            if (!requestHeaders.has('Content-Type')) requestHeaders.set('Content-Type', 'application/json');
+        }
+        const response = await fetch(url, options);
+        const { ok, status } = response;
+        if (method.toUpperCase() === 'HEAD' || [204, 205, 304].includes(status)) return { ok, status, data: undefined };
+        const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+        const text = await response.text();
+        const json = type === 'application/json' || type?.endsWith('+json');
+        const body = json ? (text.length ? JSON.parse(text) : undefined) : text;
+        return { ok, status, data: body };
+    }
+
+    async api<T = unknown>(url: string, config?: ApiConfig): Promise<T | undefined> {
+        return (await this.apiResult<T>(url, config)).data;
     }
 
     /** DELETE request */
-    async apiDelete<T = any>(url: string, config?: Omit<ApiConfig, 'url' | 'method'>): Promise<T> {
-        return this.api({ ...config, url, method: 'DELETE' });
+    async apiDelete<T = unknown>(url: string, config?: Omit<ApiConfig, 'method'>): Promise<T | undefined> {
+        return this.api<T>(url, { ...config, method: 'DELETE' });
     }
 
     /** GET request */
-    async apiGet<T = any>(url: string, config?: Omit<ApiConfig, 'url' | 'method'>): Promise<T> {
-        return this.api({ ...config, url, method: 'GET' });
+    async apiGet<T = unknown>(url: string, config?: Omit<ApiConfig, 'method'>): Promise<T | undefined> {
+        return this.api<T>(url, { ...config, method: 'GET' });
     }
 
     /** POST request */
-    async apiPost<T = any>(url: string, config?: Omit<ApiConfig, 'url' | 'method'>): Promise<T> {
-        return this.api({ ...config, url, method: 'POST' });
+    async apiPost<T = unknown>(url: string, config?: Omit<ApiConfig, 'method'>): Promise<T | undefined> {
+        return this.api<T>(url, { ...config, method: 'POST' });
     }
 
     /** PUT request */
-    async apiPut<T = any>(url: string, config?: Omit<ApiConfig, 'url' | 'method'>): Promise<T> {
-        return this.api({ ...config, url, method: 'PUT' });
+    async apiPut<T = unknown>(url: string, config?: Omit<ApiConfig, 'method'>): Promise<T | undefined> {
+        return this.api<T>(url, { ...config, method: 'PUT' });
     }
 
     /** OPTIONS request */
-    async apiOptions<T = any>(url: string, config?: Omit<ApiConfig, 'url' | 'method'>): Promise<T> {
-        return this.api({ ...config, url, method: 'OPTIONS' });
+    async apiOptions<T = unknown>(url: string, config?: Omit<ApiConfig, 'method'>): Promise<T | undefined> {
+        return this.api<T>(url, { ...config, method: 'OPTIONS' });
     }
 }
 
@@ -1652,6 +1710,7 @@ export type {
     ButtonType,
     ClassNameOptions,
     ClassNameValue,
+    CssLength,
     EventHandler,
     FlexDirection,
     GridColumns,
@@ -1663,6 +1722,7 @@ export type {
     NotificationType,
     QueryParams,
     Spacing,
+    SpacingPreset,
     StyleOptions,
     TextInputElement,
     ThemeVariant,
@@ -1682,8 +1742,12 @@ export type {
     CheckboxOptions,
     CodeOptions,
     DropdownItem,
+    DropdownOptions,
     FlexOptions,
     GridOptions,
+    LayoutOptions,
+    LayoutSpacing,
+    ModalOptions,
     ImageOptions,
     CheckInputBaseOptions,
     TextInputBaseOptions,
@@ -1704,4 +1768,5 @@ export type {
     TextareaOptions,
     ToastOptions,
     ApiConfig,
+    ApiResult,
 };

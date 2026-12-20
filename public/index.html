@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <script>localStorage.theme&&(document.documentElement.dataset.theme=localStorage.theme)</script>
+    <script>try { if (localStorage.theme === 'dark') document.documentElement.dataset.theme = 'dark' } catch {}</script>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="utils.css">
     <title></title>
@@ -24,11 +24,11 @@
         <div id="overlay" class="overlay-container"></div>
         
         <!-- Modal container -->
-        <div id="modal" class="modal-container" hidden></div>
+        <div id="modal" hidden></div>
     </div>
     
     <!-- Toast notifications -->
-    <div id="toast" class="toast-container"></div>
+    <div id="toast" class="toast-container" aria-live="polite"></div>
     
     <script type="module" src="index.js"></script>
 </body>

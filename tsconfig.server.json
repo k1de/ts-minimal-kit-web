@@ -4,6 +4,7 @@
         // File Layout
         "rootDir": "./src/server",
         "outDir": "./dist",
+        "tsBuildInfoFile": "./.tmp/server.tsbuildinfo",
 
         // Environment Settings
         "lib": ["ESNext"],
@@ -12,6 +13,7 @@
         "target": "esnext",
 
         // Output Options
+        "noEmitOnError": true,
         "sourceMap": true,
         "declaration": true,
         "declarationMap": true,

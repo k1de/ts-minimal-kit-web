@@ -33,6 +33,7 @@ interface SoundOptions {
 interface Sound {
     (options?: SoundOptions): void;
     enabled: boolean;
+    dispose(): void;
 }
 
 /** Overtones: [frequency ratio, relative gain] */
@@ -332,6 +333,11 @@ function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = 
     // One element for all sounds: iOS grants playback per element, so a new element per sound would need a gesture each time;
     // a new sound cuts the previous one
     const player = new Audio();
+    let disposed = false;
+    let releaseUnlock: (() => void) | undefined;
+    let request = 0;
+    let enabled = true;
+    try { enabled = localStorage.getItem('sound') !== 'off'; } catch { /* Storage is optional. */ }
 
     function url(type: SoundType, long: boolean): Promise<string> {
         const key = `${type}${long ? '-long' : ''}`;
@@ -356,20 +362,30 @@ function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = 
         // A sound that can't play is skipped: never queued, never thrown into the caller
         try {
             if (sound.enabled) {
+                const current = ++request;
                 url(type, long)
                     .then((src) => {
+                        if (current !== request || !sound.enabled) return;
                         player.src = src;
                         return player.play();
                     })
                     .catch(() => {}); // Rejected play: no user gesture yet
             }
         } catch {
-            // No storage access (e.g. blocked cookies) or no Web Audio
+            // No Web Audio
         }
     }) as Sound;
     Object.defineProperty(sound, 'enabled', {
-        get: () => localStorage.getItem('sound') !== 'off',
-        set: (value: boolean) => localStorage.setItem('sound', value ? 'on' : 'off'),
+        get: () => enabled && !disposed,
+        set: (value: boolean) => {
+            if (disposed) return;
+            enabled = value;
+            if (!enabled) {
+                request++;
+                player.pause();
+            }
+            try { localStorage.setItem('sound', value ? 'on' : 'off'); } catch { /* Storage is optional. */ }
+        },
     });
 
     if (autoplayUnlock) {
@@ -378,7 +394,12 @@ function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = 
         // so listening goes on until the silence plays
         const gestures = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
         const silence = URL.createObjectURL(wav(new Float32Array(RATE / 20)));
-        const unlocked = (): void => gestures.forEach((type) => document.removeEventListener(type, unlock, true));
+        const unlocked = (): void => {
+            releaseUnlock = undefined;
+            gestures.forEach((type) => document.removeEventListener(type, unlock, true));
+            URL.revokeObjectURL(silence);
+        };
+        releaseUnlock = unlocked;
         const unlock = (): void => {
             if (!player.paused) return unlocked(); // Already playing: allowed, and silence would cut the sound
             player.src = silence;
@@ -386,6 +407,16 @@ function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = 
         };
         gestures.forEach((type) => document.addEventListener(type, unlock, true));
     }
+    sound.dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        releaseUnlock?.();
+        player.pause();
+        player.removeAttribute('src');
+        player.load();
+        for (const rendered of urls.values()) rendered.then(src => URL.revokeObjectURL(src)).catch(() => {});
+        urls.clear();
+    };
     return sound;
 }
 

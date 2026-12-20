@@ -6,6 +6,7 @@ class App extends ClientApp {
     override start(): void {
         this.setTitle('My App');
 
+        this.main({ gap: 'l' });
         this.nav({
             brand: 'My App',
             items: [
@@ -22,8 +23,8 @@ class App extends ClientApp {
 
         this.append(
             this.card(
-                this.heading('Welcome') +
-                this.text('Start building your app!')
+                this.heading('Welcome', 1) + this.text('Start building your app!'),
+                { gap: 'm' }
             )
         );
     }
@@ -33,4 +34,4 @@ class App extends ClientApp {
 const app = new App();
 
 // Expose for console access (development)
-(window as any).app = app;
+Object.assign(window, { app });

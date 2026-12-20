@@ -38,11 +38,23 @@ export const compressibleTypes = new Set([
 ]);
 
 export function getEncoding(req: IncomingMessage): keyof typeof compressors | null {
-    const accept = req.headers['accept-encoding'] || '';
-    if (accept.includes('br')) return 'br';
-    if (accept.includes('gzip')) return 'gzip';
-    if (accept.includes('deflate')) return 'deflate';
-    return null;
+    const weights = new Map<string, number>();
+    for (const entry of (req.headers['accept-encoding'] ?? '').toLowerCase().split(',')) {
+        const [name, ...params] = entry.split(';').map(part => part.trim());
+        if (!name) continue;
+        const q = /^q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.exec(params.join(';'));
+        weights.set(name, params.length ? Number(q?.[1] ?? 0) : 1);
+    }
+    let best: keyof typeof compressors | null = null;
+    let score = 0;
+    for (const name of ['br', 'gzip', 'deflate'] as const) {
+        const q = weights.get(name) ?? weights.get('*') ?? 0;
+        if (q > score) {
+            best = name;
+            score = q;
+        }
+    }
+    return (weights.get('identity') ?? 0) > score ? null : best;
 }
 
 /** Vary for a compressible response: merges values already set (e.g. `Origin` from a hook), adds Accept-Encoding; `*` wins */

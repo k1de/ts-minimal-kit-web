@@ -5,6 +5,12 @@ import { compressors, getEncoding, varyWithEncoding } from './compress.js';
 
 type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => void | Promise<void>;
 
+class BodyError extends Error {
+    constructor(readonly status: 400 | 413, message: string) {
+        super(message);
+    }
+}
+
 interface Route {
     method: string;
     path: string;
@@ -50,6 +56,7 @@ export class ApiRouter {
     private routes: Route[] = [];
     private streams = new Set<ServerResponse>(); // Open SSE responses
     public limiter = new RateLimiter();
+    public bodyLimit = 1024 * 1024;
 
     /**
      * Add route
@@ -95,28 +102,41 @@ export class ApiRouter {
         return this.routes.some((route) => route.path === path);
     }
 
-    /**
-     * Parse JSON body
-     */
-    async parseBody<T = unknown>(req: IncomingMessage): Promise<T> {
+    /** Limit raw bytes and decode once, even when a UTF-8 character spans chunks. */
+    async parseBody<T = unknown>(req: IncomingMessage, limit = this.bodyLimit): Promise<T> {
+        if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('Invalid body limit');
+        if (req.readableEnded || req.destroyed) throw new Error('Request body unavailable');
         return new Promise<T>((resolve, reject) => {
-            // Body already read (by a hook or a previous call): 'end' won't fire again
-            if (req.readableEnded) {
-                reject(new Error('Request body already consumed'));
-                return;
-            }
-            // Collect raw bytes and decode once: multi-byte chars may be split across chunks
             const chunks: Buffer[] = [];
-            req.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk));
-            req.on('error', reject); // aborted request: settle instead of hanging
-            req.on('end', () => {
+            let size = 0;
+            const tooLarge = () => {
+                chunks.length = 0;
+                req.off('data', read);
+                req.off('end', finish);
+                req.resume();
+                reject(new BodyError(413, 'Request body too large'));
+            };
+            const read = (chunk: Buffer | string) => {
+                const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+                size += bytes.length;
+                if (size > limit) return tooLarge();
+                chunks.push(bytes);
+            };
+            const finish = () => {
                 try {
-                    const body = Buffer.concat(chunks).toString('utf8');
+                    const body = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
                     resolve(body ? JSON.parse(body) : {});
-                } catch (error) {
-                    reject(error);
+                } catch {
+                    reject(new BodyError(400, 'Invalid JSON'));
                 }
+            };
+            req.once('error', reject);
+            req.once('close', () => {
+                if (!req.readableEnded) reject(new BodyError(400, 'Incomplete request body'));
             });
+            if (Number(req.headers['content-length']) > limit) return tooLarge();
+            req.once('end', finish);
+            req.on('data', read);
         });
     }
 
@@ -137,8 +157,8 @@ export class ApiRouter {
      * Send JSON response
      */
     json(res: ServerResponse, data?: object | string, status: number = 200, headers?: Record<string, string>): void {
+        const normalizedData = this.normalizeData(data);
         res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
-        const normalizedData = this.normalizeData(data)
         res.end(normalizedData);
     }
 
@@ -194,7 +214,7 @@ export class ApiRouter {
     /**
      * Send 401 Unauthorized
      */
-    unauthorized(res: ServerResponse, realm?: string, data?: any): void {
+    unauthorized(res: ServerResponse, realm?: string, data?: object | string): void {
         const headers: Record<string, string> = {}
 
         if (realm) {
@@ -208,7 +228,7 @@ export class ApiRouter {
      * Setup SSE connection
      */
     sse(res: ServerResponse): {
-        send: (event: string, data: any, id?: string) => void;
+        send: (event: string, data: object | string, id?: string) => void;
         heartbeat: () => void;
         close: () => void;
     } {
@@ -226,10 +246,12 @@ export class ApiRouter {
             send: (event: string, data: object | string, id?: string): void => {
                 if (!res.writable) return;
 
-                if (id) res.write(`id: ${id}\n`);
+                if (/[\r\n]/.test(event) || /[\r\n\0]/.test(id ?? '')) throw new TypeError('Invalid SSE metadata');
+                const lines = (this.normalizeData(data) ?? '').split(/\r\n|\r|\n/);
+                if (id !== undefined) res.write(`id: ${id}\n`);
                 res.write(`event: ${event}\n`);
-                const normalizedData = this.normalizeData(data)
-                res.write(`data: ${normalizedData}\n\n`);
+                for (const line of lines) res.write(`data: ${line}\n`);
+                res.write('\n');
             },
             heartbeat: (): void => {
                 if (res.writable) res.write(':heartbeat\n\n');
@@ -264,6 +286,10 @@ export class ApiRouter {
                 } catch (error) {
                     // Response already underway: rethrow so the server logs the real error and aborts it
                     if (res.headersSent) throw error;
+                    if (error instanceof BodyError) {
+                        this.json(res, { error: error.message }, error.status);
+                        return;
+                    }
                     this.json(res, { error: 'INTERNAL SERVER ERROR' }, 500);
                     if (process.env.DEBUG) {
                         console.error('Route error:', error);

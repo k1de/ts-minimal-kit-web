@@ -4,6 +4,7 @@
         // File Layout
         "rootDir": "./src/client",
         "outDir": "./public",
+        "tsBuildInfoFile": "./.tmp/client.tsbuildinfo",
 
         // Environment Settings
         // lib and types are explicit so TS 5.x and 6+ agree (since TS 6, DOM includes DOM.Iterable

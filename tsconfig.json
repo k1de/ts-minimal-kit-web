@@ -1,8 +1,9 @@
 {
-    // Editor-only root: maps each file to its project (server/client).
+    // Editor-only root: maps each file to its project (server/client/showcase).
     "files": [],
     "references": [
         { "path": "./tsconfig.server.json" },
-        { "path": "./tsconfig.client.json" }
+        { "path": "./tsconfig.client.json" },
+        { "path": "./tsconfig.showcase.json" }
     ]
 }

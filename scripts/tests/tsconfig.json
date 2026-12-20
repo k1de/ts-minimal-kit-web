@@ -1,0 +1,6 @@
+{
+    "extends": "../../tsconfig.client.json",
+    "compilerOptions": { "rootDir": "../..", "noEmit": true },
+    "include": ["./*.ts", "../../src/client/SHOWCASE.ts"],
+    "exclude": []
+}

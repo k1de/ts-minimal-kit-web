@@ -1,805 +1,328 @@
 # Component Examples
 
-Quick reference for ts-minimal-kit-web components.
+See [SHOWCASE](./src/client/SHOWCASE.ts) for complete screens. Run `npm run build:start:showcase` and open **Layouts** to try spacing.
 
 ## Quick Start
 
-### Client-side app (src/client/index.ts)
-
 ```typescript
+// src/client/index.ts
 import { ClientApp } from './static/client.js';
 
 class App extends ClientApp {
     override start() {
+        this.main({ gap: 'l' });
+    }
+
+    override onHashChange(hash: string) {
+        const help = hash === 'help';
         this.nav({
             brand: 'My App',
             items: [
-                { text: 'Home', onclick: () => this.go('#home') },
-                { text: 'About', onclick: () => this.go('#about') },
+                { text: 'Home', href: '#home', active: !help },
+                { text: 'Help', href: '#help', active: help },
+                { text: 'Theme', onclick: () => this.toggleTheme() },
             ],
         });
-    }
-
-    // Note: onHashChange() called automatically
-    override onHashChange(hash: string) {
-        this.clear();
-
-        switch (hash) {
-            case 'home':
-                this.showHome();
-                break;
-            case 'about':
-                this.showAbout();
-                break;
-            default:
-                this.go('#home');
-        }
-    }
-
-    private showHome() {
-        this.append(this.card(this.heading('Home') + this.text('Welcome!')));
-    }
-
-    private showAbout() {
-        this.append(this.card(this.heading('About') + this.text('42')));
+        const title = help ? 'Help' : 'Home';
+        this.setTitle(title);
+        this.html(this.heading(title, 1));
+        this.append(this.card(
+            this.text('Welcome') + this.button('Try it', { onclick: () => this.toast('Ready') }),
+            { gap: 'm' }
+        ));
     }
 }
 
 new App();
 ```
 
-## API Calls
-
-### Client-side API methods
-
-```typescript
-// REST methods
-await this.apiGet('/api/users');
-await this.apiPost('/api/users', { data: { name: 'John' } });
-await this.apiPut('/api/users/1', { data: { name: 'Jane' } });
-await this.apiDelete('/api/users/1');
-await this.apiOptions('/api/users');
-
-// With query params
-await this.apiGet('/api/users', { params: { page: 1, active: true } });
-// → GET /api/users?page=1&active=true
-
-// With type inference
-const user = await this.apiGet<User>('/api/users/1');
-
-// Generic api() for any HTTP verb
-await this.api('/api/users/1', { method: 'PATCH', data: { active: true } });
-
-// Any HTTP status resolves with the parsed body (JSON or text); rejects on network error, abort, invalid JSON
-const res = await this.apiGet('/api/users');
-if (!res?.users) this.toast(this.escapeHtml(res?.error || 'Request failed'), { type: 'danger' });
-
-// SSE (Server-Sent Events)
-const es = this.sse('/api/events');
-es.addEventListener('message', (e) => console.log(e.data));
-es.addEventListener('custom', (e) => console.log(JSON.parse(e.data)));
-es.addEventListener('error', () => es.close());
-```
-
-### Server-side API (src/server/router.ts)
-
-All handlers receive three parameters: `(req, res, url)`
-
-```typescript
-import { api } from './static/api.js';
-
-// Simple GET endpoint
-api.get('/api/health', (req, res, url) => {
-    api.json(res, { status: 'ok' });
-});
-
-// Compressed JSON response (br, gzip, deflate)
-api.get('/api/large-data', async (req, res, url) => {
-    const data = await fetchLargeData();
-    await api.jsonZip(req, res, data);
-});
-
-// GET with query parameters
-api.get('/api/search', (req, res, url) => {
-    const query = url.searchParams.get('q');
-    const limit = parseInt(url.searchParams.get('limit')) || 10;
-    // Process...
-    api.json(res, { query, limit, results });
-});
-
-// Required query parameters (responds 400 {error:'from, to required'} when missing)
-api.get('/api/range', (req, res, url) => {
-    const q = api.requireQuery(res, url, 'from', 'to');
-    if (!q) return;
-    // Process...
-    api.json(res, { from: q.from, to: q.to });
-});
-
-// POST with body parsing
-api.post('/api/data', async (req, res, url) => {
-    const body = await api.parseBody(req);
-    // Process body...
-    api.json(res, { success: true, data: body }, 201);
-});
-
-// PUT endpoint
-api.put('/api/items', async (req, res, url) => {
-    const id = url.searchParams.get('id');
-    const body = await api.parseBody(req);
-    // Process update...
-    api.json(res, { id, ...body, updated: true });
-});
-
-// DELETE endpoint
-api.delete('/api/items', (req, res, url) => {
-    const id = url.searchParams.get('id');
-    // Process deletion...
-    api.json(res, { id, deleted: true });
-});
-
-// OPTIONS endpoint (CORS preflight)
-api.options('/api/items', (req, res, url) => {
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    api.json(res, undefined, 204);
-});
-
-// Basic Auth
-api.get('/api/protected', (req, res, url) => {
-    const creds = api.basicAuth(req);
-    if (!creds || creds.user !== 'admin' || creds.password !== 'secret') {
-        api.unauthorized(res, 'Protected Area'); // Shows browser dialog
-        return;
-    }
-    api.json(res, { message: 'Access granted', user: creds.user });
-});
-
-// Bearer Auth
-api.get('/api/protected', (req, res, _url) => {
-    const token = api.bearerAuth(req);
-    if (!token || token !== 'secret-token') {
-        api.unauthorized(res);
-        return;
-    }
-    api.json(res, { message: 'Access granted' });
-});
-
-// Rate limiting
-api.post('/api/login', (req, res, url) => {
-    const ip = req.socket.remoteAddress || 'unknown';
-    if (!api.limiter.check(ip, 5, 60000)) {
-        // 5 attempts per minute
-        api.json(res, { error: 'Too many attempts' }, 429);
-        return;
-    }
-    // Your logic...
-});
-
-// SSE (Server-Sent Events)
-api.get('/api/events', (req, res, url) => {
-    const stream = api.sse(res);
-
-    // Send events
-    stream.send('custom', { data: 'value' });
-    stream.send('custom', { data: 'value' }, 'event-id'); // with ID
-
-    // Keep-alive (optional)
-    const heartbeat = setInterval(() => stream.heartbeat(), 30000);
-
-    // Cleanup on disconnect
-    req.on('close', () => {
-        clearInterval(heartbeat);
-        stream.close();
-    });
-});
-```
-
-## Server Hooks
-
-Hooks run before/after request processing. They also receive `(req, res, url)`. Routing happens after before hooks, so a hook may rewrite `url.pathname`.
-
--   A before hook that throws stops the chain and fails the request with 500 (JSON for API paths: `/api`, `/api/*` or a registered route starting with `/api`) instead of letting it through; if the hook already started (but not finished) a response, that response is aborted.
--   After hooks always run, except for requests with an unparsable URL: those get 400 and no hook runs.
--   Path guards: on case-insensitive file systems (macOS, Windows) `/Admin/x` serves the same file as `/admin/x`, so compare `url.pathname.toLowerCase()`; keep guarded directory names ASCII (macOS also matches Unicode-normalized variants).
-
-```typescript
-import { hooks } from './static/server.js';
-
-// Before hook - logging
-hooks.before.push((req, res, url) => {
-    console.log(`${req.method} ${url.pathname}`);
-});
-
-// Before hook - custom headers
-hooks.before.push((req, res, url) => {
-    res.setHeader('X-Custom-Header', 'value');
-});
-
-// Before hook - handle special routes
-hooks.before.push((req, res, url) => {
-    if (url.pathname === '/ping') {
-        res.writeHead(200);
-        res.end('pong');
-        // Main logic will be skipped
-    }
-});
-
-// After hook - metrics (runs for every parsed request)
-hooks.after.push((req, res, url) => {
-    console.log(`Response sent: ${res.statusCode}`);
-});
-```
-
-## Compression
-
-Static files and `api.jsonZip` are compressed on the fly (`br` > `gzip` > `deflate` by `Accept-Encoding`):
-
-```typescript
-import { compression } from './static/compress.js';
-
-compression.brotli = 9; // 0-11 (default 4; 11 too slow per-request)
-compression.gzip = 6; // 1-9 (default 4)
-compression.deflate = 6; // 1-9 (default 4)
-```
+`start` runs once. `onHashChange` runs on load and on each hash change. Links with an `onclick` handler skip default navigation.
 
 ## Layout
 
-```typescript
-// Layout is automatic! Just show the components you need:
-
-// Navigation - automatically sets 'nav' layout
-this.nav({
-    brand: 'App Name',
-    items: [
-        { text: 'Home', onclick: () => this.showHome() },
-        { text: 'About', onclick: () => this.showAbout() },
-    ],
-});
-
-// Sidebar - automatically sets 'sidebar' layout
-this.sidebar({
-    brand: 'App Name',
-    sections: [
-        {
-            title: 'Menu',
-            items: [
-                { text: 'Dashboard', onclick: () => this.showDash() },
-                { text: 'Settings', onclick: () => this.showSettings() },
-            ],
-        },
-    ],
-});
-
-// Dynamic brand update (IDs: nav-brand, sidebar-brand)
-this.updateText('nav-brand', 'New App Name');
-
-// Toggle visibility
-this.toggleNav(); // Toggle nav visibility
-this.toggleNav(true); // Show nav
-this.toggleNav(false); // Hide nav
-this.toggleSidebar(); // Toggle sidebar
-this.toggleSidebar(true); // Show sidebar
-this.toggleSidebar(false); // Hide sidebar
-
-// Both nav and sidebar - automatically sets 'nav-sidebar' layout
-// Just call both methods, layout adjusts automatically!
-```
-
-### Menu Item States
-
-Menu items (nav and sidebar) take `active` and `type`. `active: true` marks the current page with class `active` and `aria-current="page"`. `type` colors the text (class `nav-item-{type}` or `sidebar-item-{type}`) and takes the same values as toast/alert. The kit doesn't track the URL, so call `nav()`/`sidebar()` again to update the items, e.g. in `onHashChange`. Visibility set by `toggleNav()`/`toggleSidebar()` is kept:
+Blocks have no automatic bottom margins. Set `gap` on the parent. It separates adjacent visible children, leaves the edges alone and does not propagate into nested groups. Use `padding` for the edges.
 
 ```typescript
-override onHashChange(hash: string) {
-    this.nav({
-        brand: 'App Name',
-        items: [
-            { text: 'Home', active: hash === 'home', onclick: () => this.go('#home') },
-            { text: 'Reports', active: hash === 'reports', type: 'danger', onclick: () => this.go('#reports') },
-            // Text is HTML: e.g. a counter badge (wrap untrusted text in this.escapeHtml)
-            {
-                text: `Inbox ${this.badge('3', { type: 'primary' })}`,
-                active: hash === 'inbox',
-                onclick: () => this.go('#inbox'),
-            },
-        ],
-    });
-    // ...render the page for hash
-    this.get('search')?.focus(); // Focus for the new page, if needed (autofocus works only on first load)
-}
+this.main({ gap: 12, padding: 'l' });
+this.append(this.card(this.heading('Profile') + this.text('Details'), { gap: 6, padding: 14 }));
+this.append(this.stack([this.text('Name'), this.input({ 'aria-label': 'Name' })], 's'));
+
+this.div(content, { gap: '0.75rem', padding: 0 });
+this.flex([this.button('A'), this.button('B')], { direction: 'row', gap: 8 });
+this.grid(cards, { columns: 3, gap: '2%', padding: 12 });
+this.tabs(items, { gap: 0, tab: { padding: 6 }, panel: { gap: 12, padding: 'none' } });
+this.overlay(content, { gap: 12 });
+this.overlay('');
+this.separator(0); // Keep the line, omit its own margins
+this.spacer(12.5); // Extra child. In a stack it also gets a gap on each side.
 ```
 
-## Basic HTML Elements
+### Spacing values
+
+| Value | Meaning |
+|---|---|
+| `12`, `12.5` | CSS pixels |
+| `'s'`, `'m'`, `'l'` | 0.5rem, 1rem, 1.5rem |
+| `0`, `'none'` | Explicit zero. `gap-0` aliases `gap-none` |
+| `'12px'`, `'0.75rem'`, `'1em'`, `'2%'` | Explicit units. A percentage gap in an auto-height column can resolve to zero |
+
+`Spacing` covers presets and lengths. Use `SpacingPreset` for a lookup keyed by preset names. Layout options reject negative values, non-finite numbers, missing units on strings and CSS fragments.
+
+-   `main()` resets spacing. `append`, `html` and `clear` keep it. A single append can add several siblings.
+-   `main`, `div`, `card`, `modal`, `overlay`, lists, radio groups, accordion groups and content, sidebar sections and tab panels become vertical stacks with an explicit gap, even `0`. Padding alone preserves the layout.
+-   `stack` and `flex` default to M. `grid` defaults to three columns and L. Flex directions are `row` and `col`. Grid accepts 2–8 columns.
+-   `nav.gap` separates brand and menu. `sidebar.gap` separates its direct children. `tabs.gap` separates buttons. `panel.gap` applies inside each panel.
+-   `spacer` and `separator` default to M. A custom `style` replaces their default style.
+
+### Numeric styles
+
+In style objects, supported lengths take numbers in pixels. Negative margins and offsets are valid. Spacing properties also accept presets. Unitless values, native HTML dimensions and counts retain their units. String styles use raw CSS. Inline styles take precedence over layout options.
 
 ```typescript
-// Headings
-this.heading('Main Title', 1); // <h1>
-this.heading('Section Title', 2); // <h2>
-this.heading('Subsection', 3); // <h3>
-this.heading('Default H2'); // <h2> by default
-
-// Text elements
-this.text('Styled text', {
-    style: {
-        fontSize: '1.25rem',
-        color: 'var(--primary)',
-        fontWeight: 'bold',
-        textAlign: 'center',
-    },
-});
-
-// Basic containers
-this.div('Content in div', { id: 'my-div', className: 'custom-class' });
-this.span('Inline text', { className: 'highlight' });
-this.canvas({ id: 'chart', width: 400, height: 200 }); // for Chart.js, etc.
-
-// Links
-this.link('Click here', {
-    href: 'https://example.com',
-    target: '_blank',
-});
-this.link('Internal link', {
-    href: '#section',
-    onclick: () => this.handleClick(),
-});
-
-// Lists
-this.ul(['Item 1', 'Item 2', 'Item 3']);
-this.ol(['First', 'Second', 'Third'], { className: 'ordered-list' });
-
-// Layout helpers
-this.separator(); // Default horizontal line
-this.separator({ style: { borderTop: '2px solid var(--primary)' } }); // Custom style
-this.spacer('m'); // Medium space
-this.spacer('l'); // Large space
-
-// Flex container
-this.flex(
-    [this.button('Button 1'), this.button('Button 2'), this.button('Button 3')],
-    { direction: 'row', gap: 'm' } // direction: 'row' or 'col', gap: 's', 'm', or 'l'
-);
+this.text('Title', { style: { fontSize: 18, marginBottom: 's', lineHeight: 1.4 } });
+this.card(content, { style: { width: 320, maxWidth: '100%', borderRadius: 12, opacity: 0.9 } });
+this.table(rows, { styles: [{ width: 120 }, { width: '50%' }] });
+this.canvas({ width: 640, height: 480 });
 ```
 
-## Utility Classes
+### Utility classes
 
 ```typescript
-// Single utility class - autocomplete with Ctrl+Space
-this.div('Content', { className: 'text-center' });
-
-// Array of utility classes
-this.div('Content', {
-    className: ['flex', 'items-center', 'gap-m'],
-});
-
-// Mix utility and custom classes
-this.card('Card', {
-    className: ['my-card', 'p-l', 'mb-l'],
-});
-
-// Conditional classes (false/undefined/null filtered automatically)
-const isActive = true;
-const hasError = false;
-
-this.button('Toggle', {
-    className: [
-        'btn-primary',
-        isActive && 'opacity-50', // Added
-        hasError && 'cursor-not-allowed', // Filtered
-        'ml-auto',
-    ],
-});
-
-// Flex layout with utilities
-this.flex([this.button('Left'), this.button('Right', { className: 'ml-auto' })], {
-    className: ['w-full', 'p-m'],
-});
-
-// Grid with utilities
-this.grid(
-    [
-        this.card('Card 1', { className: 'text-center' }),
-        this.card('Card 2', { className: 'text-center' }),
-        this.card('Card 3', { className: 'text-center' }),
-    ],
-    {
-        columns: 3,
-        className: 'mb-l',
-    }
-);
-
-// Table with utilities
-this.table(
-    [
-        ['John', 'Active'],
-        ['Jane', 'Pending'],
-    ],
-    {
-        headers: ['Name', 'Status'],
-        className: ['table-compact', 'table-striped', 'w-full'],
-    }
-);
-
-// Complex layout
-this.card(
-    this.heading('User Profile') +
-        this.separator() +
-        this.flex([this.div('Info', { className: 'flex-1' }), this.button('Edit', { className: ['btn-primary', 'ml-auto'] })], {
-            className: ['items-center', 'gap-m'],
-        }),
-    { className: ['p-l', 'mb-l'] }
-);
+this.div(content, { className: 'text-center' });
+this.flex(actions, { className: ['items-center', 'w-full'], gap: 's' });
+this.button('Save', { type: 'primary', className: ['ml-auto', busy && 'opacity-50'], disabled: busy });
 ```
 
-### Auto-spacing
+See [utils.css](./public/utils.css) for utilities and [styles.css](./public/styles.css) for component modifiers such as `table-compact`. Both appear in `UtilityClass`. Arrays drop `false`, `null` and `undefined`.
 
-Block elements and components get an automatic `margin-bottom: var(--space-flow)` (default `--space-m`). Control it via the CSS variable — it inherits, so it works globally or per subtree:
+On screens up to 768px wide, `flex-1` children in a wrapping row take a full line. Add `flex-nowrap` to the parent to keep them side by side.
+
+## Text and HTML
+
+-   Pass plain strings to `text`, `heading`, `link`, `button`, `badge`, `alert`, `toast`, `code`, `br`, labels, menu items, titles, table headers, input values and attributes. They escape or insert text directly.
+-   Compose trusted HTML in `div`, `span`, containers, list items, table cells, tab and accordion content, `brand`, `modal`, `overlay` and DOM insertion helpers. For external data use `text`, `updateText` or `escapeHtml` once at the HTML boundary.
+-   Keep option objects, attribute names, CSS and templates under application control. Use `attrs` for extra attributes. Inline event attributes and unsupported URL schemes throw. Links allow relative URLs, HTTP(S), mail and phone links. Images allow relative URLs, HTTP(S), blobs and supported base64 raster data.
 
 ```typescript
-// Disable for a subtree (inherited by all descendants)
-this.div(content, { style: '--space-flow: 0' });
-
-// Tighter rhythm for one container
-this.card(content, { style: '--space-flow: var(--space-s)' });
-```
-
-```css
-/* Disable or resize globally (your own CSS, or style="" on <body>) */
-:root {
-    --space-flow: 0;
-}
-```
-
-### Available Utilities
-
-See complete list with definitions in **[public/utils.css](./public/utils.css)**
-
-## Content Components
-
-```typescript
-// Card - simple container
-this.card('Any content here');
-
-// Card with composed content
-this.card(
-    this.heading('Card Title') + // defaults to h2
-        this.separator() +
-        this.text('Card content') +
-        this.button('Action', { type: 'primary' })
-);
-
-// Tabs (activeIndex: 0 by default, here "Tab 2" is active)
-// Tab headers are <button class="tab">: style them via .tab / .tab.active, not by tag
-this.tabs(
-    [
-        { label: 'Tab 1', content: 'Content 1' },
-        { label: 'Tab 2', content: 'Content 2' },
-        { label: 'Tab 3', content: 'Content 3' },
-    ],
-    { activeIndex: 1 }
-);
-
-// Tabs with onchange
-this.tabs(
-    [
-        { label: 'Tab 1', content: 'Content 1' },
-        { label: 'Tab 2', content: 'Content 2' },
-    ],
-    {
-        onchange: (el) => {
-            const index = parseInt(el.dataset.activeIndex!);
-            console.log('Tab changed:', index);
-        },
-    }
-);
-
-// Grid (2-8 columns)
-this.grid([this.card('Content 1'), this.card('Content 2'), this.card('Content 3')], { columns: 3 });
-
-// Image
-this.image('photo.jpg', {
-    alt: 'Description',
-    style: {
-        width: '300px',
-        height: '200px',
-        objectFit: 'cover',
-    },
-});
-
-// Code - inline
-this.code('const x = 42;');
-
-// Code - block
-this.code('function hello() {\n    console.log("Hello");\n}', {
-    block: true,
-    language: 'javascript',
-});
-
-// Accordion
-this.accordion([
-    { title: 'Section 1', content: 'Content 1', open: true },
-    { title: 'Section 2', content: 'Content 2' },
-    { title: 'Section 3', content: wideContent, contentOptions: { className: 'scroll-x' } }, // per-part styling (also titleOptions)
-]);
-```
-
-## Forms
-
-```typescript
-// Basic inputs
-this.input({ id: 'name-id', type: 'text', placeholder: 'Enter name' });
-this.textarea({ id: 'msg-id', placeholder: 'Message...', rows: 4 });
-
-// Select
-this.select({
-    id: 'country-id',
-    options: [
-        { value: 'us', text: 'United States' },
-        { value: 'uk', text: 'United Kingdom' },
-    ],
-    selected: 'us',
-});
-
-// Checkbox & Radio
-this.checkbox({ id: 'agree-id', label: 'I agree' });
-this.radioGroup({
-    name: 'color',
-    options: [
-        { value: 'red', text: 'Red' },
-        { value: 'blue', text: 'Blue' },
-    ],
-    selected: 'red',
-});
-
-// Label + input composition
-this.div(
-    this.text('Email', { className: 'label' }) +
-        this.text('We never share your email', { className: 'sublabel' }) +
-        this.input({ id: 'email', type: 'email' })
-);
-
-// Text inputs (input, textarea): oninput, onchange, onfocus, onblur, onkeydown
-this.input({
-    placeholder: 'Type here...',
-    oninput: (el) => console.log(el.value),      // on every keystroke
-    onchange: (el) => console.log(el.value),     // on blur after change
-    onfocus: () => console.log('focused'),
-    onblur: () => console.log('blurred'),
-    onkeydown: (el, e) => {
-        if (e.key === 'Enter') console.log('Enter pressed');
-    },
-});
-
-this.textarea({
-    placeholder: 'Message...',
-    oninput: (el) => console.log(el.value),
-    onkeydown: (el, e) => {
-        if (e.key === 'Escape') el.blur();
-    },
-});
-
-// Check inputs (checkbox, radioGroup) - onchange only
-this.checkbox({
-    label: 'I agree',
-    onchange: (el) => console.log(el.checked), // el: HTMLInputElement
-});
-
-this.radioGroup({
-    name: 'size',
-    options: [{ value: 's', text: 'S' }, { value: 'l', text: 'L' }],
-    onchange: (el) => console.log(el.value),   // el: HTMLInputElement
-});
-
-// Select - onchange only
-this.select({
-    options: [{ value: 'us', text: 'US' }, { value: 'uk', text: 'UK' }],
-    onchange: (el) => console.log(el.value),   // el: HTMLSelectElement
-});
-```
-
-## UI Components
-
-```typescript
-// Buttons
-this.button('Click me', { onclick: () => alert('Hi!') });
-this.button('Save', { type: 'primary' });
-this.button('Delete', { type: 'danger' });
-
-// Dropdown
-this.dropdown(
-    'Actions',
-    [
-        { text: 'Edit', onclick: () => this.edit() },
-        { text: 'Duplicate', onclick: () => this.duplicate() },
-        { text: 'Delete', onclick: () => this.delete() },
-    ],
-    {
-        type: 'primary',
-    }
-);
-
-// Badges
-this.badge('New');
-this.badge('Active', { type: 'success' });
-
-// Alerts
-this.alert('Info message');
-this.alert('Success!', { type: 'success' });
-
-// Spinner
-this.spinner();
-
-// Toast notifications
-this.toast('Saved!', { type: 'success' });
-this.toast('Error!', { type: 'danger', duration: 5000 });
-
-// Modal - regular (can close by clicking outside)
-this.modal(
-    this.heading('Confirm Action') +
-        this.text('Are you sure you want to proceed?') +
-        this.spacer('m') +
-        this.flex(
-            [
-                this.button('Cancel', { onclick: () => this.closeModal() }),
-                this.button('OK', {
-                    onclick: () => {
-                        this.handleConfirm();
-                        this.closeModal();
-                    },
-                    type: 'primary',
-                }),
-            ],
-            { gap: 's' }
-        )
-);
-
-// Modal - blocking (must use buttons to close)
-this.modal(
-    this.alert('Critical Action', { type: 'warning' }) +
-        this.heading('This action cannot be undone') +
-        this.text('You must make a choice to continue.') +
-        this.spacer('m') +
-        this.button('I understand', {
-            onclick: () => this.closeModal(),
-            type: 'danger',
-        }),
-    true // block parameter - prevents closing by clicking outside
-);
-```
-
-## Tables
-
-```typescript
-// Simple list (no headers)
-this.table(['Item 1', 'Item 2', 'Item 3']);
-
-// Table with headers
-this.table(
-    [
-        ['John', 'john@example.com', this.badge('Active', { type: 'success' })],
-        ['Jane', 'jane@example.com', this.badge('Pending', { type: 'warning' })],
-    ],
-    {
-        headers: ['Name', 'Email', 'Status'],
-        id: 'users', // Creates: users (wrapper), users-table, users-table-body
-    }
-);
-
-// Table with column styles (width, background)
-this.table(
-    [
-        ['John Doe', '25', '$75,000'],
-        ['Jane Smith', '30', '$82,000'],
-    ],
-    {
-        headers: ['Name', 'Age', 'Salary'],
-        styles: [
-            { width: '200px' },
-            { width: '60px' },
-            { width: '100px', background: 'var(--surface)' },
-        ],
-    }
-);
+this.text(user.name, { title: user.name, 'data-user': user.id });
+this.div(this.heading('Bio') + this.span(this.br(user.bio)), { gap: 's' });
+this.ul(names.map(name => this.escapeHtml(name)), { gap: 4 });
+this.ol(['First', 'Second']);
+this.link('Details', { href: '#details' });
+this.link('Docs', { href: 'https://example.com', target: '_blank' });
+this.image('photo.jpg', { alt: 'Mountains', style: { width: 300, borderRadius: 8 } });
+this.code('const n = 1;');
+this.code(source, { block: true, language: 'typescript' });
 ```
 
 ## Navigation & DOM
 
 ```typescript
-// URL navigation (follows URL standard: protocol://domain/path?query#hash)
-this.go('https://example.com');     // Navigate to URL
-this.go('/page');                   // Relative path
-this.go('#section');                // Hash navigation
-this.go('?page=2');                 // Query params
-this.go('?tab=info#section');       // Query + hash
-this.go();                          // Reload page
-this.go('https://example.com', true); // Open in new tab
+this.sidebar({
+    brand: 'My App',
+    gap: 'm',
+    sections: [{
+        title: 'Reports', gap: 's',
+        items: [{ text: 'Inbox (3)', href: '#inbox', active: hash === 'inbox', type: 'primary' }],
+    }],
+});
+this.toggleNav();          // Toggle, or pass true / false
+this.toggleSidebar(false);
+this.updateText('nav-brand', 'New name');
 
-// Hash & Query params
-this.getHash();                     // Get hash without #
-this.getParam('page');              // Get single param
-this.getParams();                   // Get URLSearchParams
-// Example: https://example.com?page=2&sort=name#section
-// getHash() -> 'section'
-// getParam('page') -> '2'
-// getParams().get('sort') -> 'name'
+this.go('#help');
+this.go('/page?q=1#top', true); // New tab
+this.go();                      // Reload
+this.getHash();                 // Without #
+this.getParam('q');             // string | null
+this.getParams();               // URLSearchParams
+this.scrollToElement('top', false);
 
-// To clear query params, use path: this.go('/') or this.go('/#about')
+const id = this.generateId('result');
+this.clear();
+this.append(this.div('', { id }));
+this.updateText(id, user.name);
+this.updateHtml(id, this.badge('Active', { type: 'success' }));
+this.toggle(id, true);
+this.on(id, 'click', () => this.toggleTheme());
+this.get(id)?.focus();
+this.getTheme();
+this.toggleTheme('dark');
+```
 
-// Override to handle hash changes
-protected onHashChange(hash: string): void {
-    switch(hash) {
-        case 'home': this.showHome(); break;
-        case 'about': this.showAbout(); break;
+`active` sets the class and `aria-current="page"`. Rebuild menus to change it. Rebuilding keeps visibility. The first call shows a menu unless you already set its visibility.
+
+Build and insert interactive HTML synchronously. Finish any `await` first. `html`, `append`, `updateHtml` and the kit's menu, overlay and modal methods bind handlers on insertion. If you assign `element.innerHTML` yourself, immediately call `this.bind(element)`. Unused handlers expire at the next microtask. Build fresh markup for each render.
+
+## Forms
+
+```typescript
+this.input({
+    id: 'email', type: 'email', required: true, autocomplete: 'email',
+    label: 'Email', hint: 'Used for receipts', gap: 6,
+    oninput: el => console.log(el.validity.valid),
+    onkeydown: (el, event) => { if (event.key === 'Enter') el.reportValidity(); },
+});
+this.textarea({ id: 'message', label: 'Message', rows: 4, maxlength: 500 });
+this.select({
+    label: 'Country', selected: 'uk',
+    options: [{ value: 'us', text: 'United States' }, { value: 'uk', text: 'United Kingdom' }],
+    onchange: el => console.log(el.value),
+});
+this.checkbox({ id: 'agree', label: 'I agree', onchange: el => console.log(el.checked) });
+this.radioGroup({
+    name: 'size', selected: 's', gap: 's', role: 'radiogroup', 'aria-label': 'Size',
+    options: [{ value: 's', text: 'Small' }, { value: 'l', text: 'Large' }],
+    onchange: el => console.log(el.value),
+});
+this.val('email');
+this.setVal('email', '');
+```
+
+`label` and `hint` add a wrapper with a linked label and description. Field spacing applies to the wrapper. The field keeps its ID. Checkbox spacing separates the box and its label. Text inputs and textareas also support `onchange`, `onfocus` and `onblur`. A checkbox uses `agree` for its wrapper and `agree-input` for its input. Radios use `name-value`.
+
+## UI Components
+
+```typescript
+this.button('Save', { type: 'primary', onclick: () => this.save() });
+this.dropdown('Actions', [
+    { text: 'Edit', onclick: () => this.edit() },
+    { text: 'Delete', disabled: true },
+], { gap: 4, padding: 6 });
+this.spinner({ 'aria-label': 'Loading', role: 'status' });
+this.alert('Check your email', { type: 'warning' });
+this.toast('Saved', { type: 'success' });
+this.toast('Review changes', { duration: 0 }); // Stays until dismissed
+
+this.modal(
+    this.heading('Confirm') + this.button('Done', { onclick: () => this.closeModal() }),
+    { gap: 'm', block: true }
+);
+```
+
+Dialogs use the first heading as their accessible name unless explicitly labelled. Escape and backdrop clicks dismiss ordinary dialogs. Provide an explicit exit for `block: true`. Dropdowns use native popovers and support arrow keys and Escape. Their spacing applies to the menu.
+
+```typescript
+this.tabs([
+    { label: 'Overview', content: this.text('Summary') },
+    { label: 'Tasks', content: this.text('Today') },
+], {
+    label: 'Project', activeIndex: 1, panel: { gap: 8 },
+    onchange: el => console.log(el.dataset.activeIndex),
+});
+this.accordion([
+    { title: 'Summary', content: this.text('Overview'), open: true },
+    { title: 'Details', content: details, contentOptions: { gap: 8, className: 'scroll-x' } },
+], { gap: 's' });
+```
+
+## Tables
+
+```typescript
+this.table(['One', 'Two']);
+this.table([[this.escapeHtml(user.name), this.badge('Active', { type: 'success' })]], {
+    id: 'users', headers: ['Name', 'Status'],
+    className: ['table-compact', 'table-striped'],
+    styles: [{ width: 200 }, { width: 100, background: 'var(--surface)' }],
+});
+```
+
+The wrapper, table and body get `users`, `users-table` and `users-table-body`.
+
+## API Calls
+
+```typescript
+type User = { name: string };
+const result = await this.apiResult<{ users?: User[]; error?: string }>('/api/users', {
+    params: { page: 1, active: false },
+});
+if (!result.ok) this.toast(result.data?.error || String(result.status), { type: 'danger' });
+
+const user = await this.apiGet<User>('/api/users/1');
+await this.apiPost('/api/users', { data: { name: 'John' } });
+await this.apiPut('/api/users/1', { data: { name: 'Jane' } });
+await this.apiDelete('/api/users/1');
+await this.apiOptions('/api/users');
+await this.api('/api/users/1', { method: 'PATCH', data: { active: true } });
+
+const events = this.sse('/api/events');
+events.addEventListener('note', event => console.log(event.data));
+events.close(); // On leaving the page
+```
+
+-   `apiResult<T>` returns `{ ok, status, data }`. `api<T>` and shortcuts return the body for any HTTP status. Empty JSON, HEAD and 204/205/304 yield `undefined`. Invalid JSON, network errors and aborts reject.
+-   Types default to `unknown`. Type arguments do not validate data. Config accepts `params`, `data`, `headers` and `signal`. Query values keep `false` and `0`, skipping null, undefined and NaN.
+
+### Server routes
+
+```typescript
+// src/server/router.ts
+import { api } from './static/api.js';
+
+api.get('/api/range', (_req, res, url) => {
+    const range = api.requireQuery(res, url, 'from', 'to');
+    if (range) api.json(res, range); // Missing parameters already produce 400
+});
+
+api.post('/api/users', async (req, res) => {
+    const body = await api.parseBody(req, 4096);
+    if (!body || typeof body !== 'object' || !('name' in body) || typeof body.name !== 'string') {
+        return api.json(res, { error: 'Name required' }, 400);
     }
-}
+    api.json(res, { name: body.name }, 201);
+});
 
-// Scroll to element
-this.scrollToElement('section-id');        // Smooth scroll by default
-this.scrollToElement('section-id', false); // Instant scroll
+api.get('/api/events', (_req, res) => {
+    const stream = api.sse(res);
+    stream.send('note', 'First line\nSecond line', '1');
+    const timer = setInterval(() => stream.heartbeat(), 30000);
+    res.once('close', () => clearInterval(timer));
+});
+```
 
-// Content manipulation
-this.clear();                        // Clear main content
-this.html('<p>Replace all</p>');    // Replace main content
-this.append('<p>Add text</p>');     // Append to main content
-this.overlay(this.button('X', {     // Set overlay content (fixed layer)
-    className: ['fixed', 'top-l', 'right-l'],
-    onclick: () => this.overlay('')
-}));
+`api.parseBody(req)` reads JSON once. Empty input yields `{}`. The router maps malformed JSON or UTF-8 to 400 and oversized requests to 413. `api.bodyLimit` defaults to 1 MiB. The optional second argument overrides the limit in bytes for one call. Validate the shape before use.
 
-// Generate unique IDs
-const id = this.generateId('card'); // → 'card-1', 'card-2', ...
+`api.json` and `api.jsonZip` serialize objects and arrays. Strings are sent as pre-encoded JSON. For a plain message use `api.json(res, { message })`. SSE strings are plain text.
 
-// Element access
-this.get('element-id');           // Get element
-this.updateText('span-id', 'New'); // Update text
-this.updateHtml('div-id', '<b>HTML</b>'); // Update HTML
+`api.put`, `api.delete` and `api.options` share the same handler signature. `api.basicAuth(req)` and `api.bearerAuth(req)` extract credentials. Verify them in your application and use `api.unauthorized(res)` on failure. `api.limiter.check(key, 5, 60000)` allows five attempts per minute in this process.
 
-// Escape untrusted text before inserting into HTML (prevents XSS)
-this.escapeHtml('<img onerror=alert(1)>'); // → '&lt;img onerror=alert(1)&gt;'
-this.div(this.escapeHtml(name));           // escape leaf text; builders compose structure
-this.div(text, { title: this.escapeHtml(name) }); // attribute values aren't escaped either
+## Server Hooks
 
-// Visibility
-this.toggle('element-id');        // Toggle visibility
-this.toggle('element-id', true);  // Show element
-this.toggle('element-id', false); // Hide element
+```typescript
+import { hooks } from './static/server.js';
 
-// Input values
-this.val('input-id');             // Get input value
-this.setVal('input-id', 'new');   // Set input value
+hooks.before.push((_req, res, url) => {
+    if (url.pathname === '/ping') res.end('pong');
+});
+hooks.after.push((req, res, url) => {
+    console.log(req.method, url.pathname, res.statusCode);
+});
+```
 
-// Theme (persists to localStorage)
-this.toggleTheme();           // Toggle dark/light
-this.toggleTheme('dark');     // Set to dark
-this.toggleTheme('light');    // Set to light
-this.getTheme();              // Get current theme
+Before hooks can rewrite `url.pathname` or end the response. A thrown error stops dispatch and produces 500 or aborts a started response. After hooks run for every parsed URL. An invalid URL returns 400 before hooks. Keep private files outside the public directory.
 
-// Event listeners
-this.on('button-id', 'click', (e) => console.log('Clicked'));
+## Compression
+
+Static files and `await api.jsonZip(req, res, data)` honor `Accept-Encoding` quality values. Ties prefer Brotli, gzip, then deflate. `Vary` includes `Accept-Encoding`.
+
+```typescript
+import { compression } from './static/compress.js';
+
+compression.brotli = 5; // 0–11
+compression.gzip = 6;   // 1–9
+compression.deflate = 6;
 ```
 
 ## UI Sounds
 
-UI sounds are opt-in (`client.js` doesn't import `sound.js`) and synthesized with Web Audio, no audio files needed. Browsers block audio until the user interacts with the page: earlier calls are skipped, not queued, and `sound()` never throws:
-
 ```typescript
 import { createSound } from './static/sound.js';
 
-class App extends ClientApp {
-    readonly sound = createSound(); // Once per app: sounds are rendered on first call and cached
-}
-
-// In App methods (e.g. click handlers)
-this.sound(); // Default type, short
-this.sound({ type: 'success' }); // Same types as toast/alert
-this.sound({ type: 'danger', long: true }); // Longer variant
-this.sound.enabled = !this.sound.enabled; // Mute toggle (persists to localStorage)
+// Once per app
+const sound = createSound({ autoplayUnlock: true });
+sound({ type: 'success', long: true });
+sound.enabled = !sound.enabled;
+sound.dispose(); // When discarding the instance
 ```
 
-Safari (default autoplay setting) and iOS also block sounds outside user gestures, e.g. after `await this.api(...)`, until something has played in one. `createSound({ autoplayUnlock: true })` plays silence on the first gesture to allow them. A new sound cuts the previous one.
-
-## Important Notes
-
--   **Handler Signature (v1.1.0+)**: All API handlers and hooks receive `(req, res, url)`
--   **Static Files**: Don't modify files in `static/` directories
--   **TypeScript**: Separate configs for server (Node.js) and client (Browser)
--   **XSS**: Element builders and `toast` interpolate `content` as raw HTML so they can compose, and attribute values (e.g. `title`) aren't escaped either. Wrap any untrusted/external text (API data, user input) in `this.escapeHtml(...)` before passing it in.
+Optional synthesized sounds use Web Audio. Autoplay unlock plays silence on the first gesture. Calls before user interaction may be skipped. The enabled setting persists when local storage is available.

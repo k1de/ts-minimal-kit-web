@@ -242,7 +242,7 @@ server.listen(PORT, HOST, () => {
 });
 
 // Handle errors
-server.on('error', (err: any) => {
+server.on('error', (err: NodeJS.ErrnoException) => {
     if (err.code === 'EADDRINUSE') {
         console.error(`\n❌ Port ${PORT} is already in use.`);
         console.log('Try using a different port: PORT=3001 npm start\n');

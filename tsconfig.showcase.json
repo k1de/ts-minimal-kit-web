@@ -1,0 +1,9 @@
+{
+    "extends": "./tsconfig.client.json",
+    "compilerOptions": {
+        "outDir": "./.tmp/showcase",
+        "tsBuildInfoFile": "./.tmp/showcase.tsbuildinfo"
+    },
+    "include": ["src/client/SHOWCASE.ts"],
+    "exclude": []
+}

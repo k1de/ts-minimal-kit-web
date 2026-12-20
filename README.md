@@ -10,7 +10,21 @@ Minimal TypeScript web kit: zero dependencies, full-stack ready, strict typing.
 2. **Simplicity** — Functions return HTML strings. Combine them. Ship it.
 3. **Just JavaScript** — If you know JS, you can handle many tasks here.
 
-Easy to start. Zero maintenance burden. Full ownership.
+[Component examples](./EXAMPLES.md) · [SHOWCASE](./src/client/SHOWCASE.ts) · [Build and run](#quick-start)
+
+## Migrating from 3.x
+
+Update the client, HTML shell and both stylesheets together. This revision removes automatic block margins and the legacy API overloads.
+
+```typescript
+this.main({ gap: 'l' });
+this.append(this.card(this.heading('Profile') + this.text(name), { gap: 12, padding: 'm' }));
+```
+
+-   Set distances on the parent. Numbers are CSS pixels. `0` and `'none'` are equivalent. See [spacing values](./EXAMPLES.md#spacing-values).
+-   Supply plain text to labels, text builders, toasts and attributes. [HTML slots](./EXAMPLES.md#text-and-html) still require trusted content. Build and insert interactive markup in the same synchronous render.
+-   Use `modal(content, { block: true })`, `api(url, config)` and `apiResult<T>` for status. Drop redundant escaping and move extra attributes into `attrs`.
+-   Check JSON payload sizes. The server defaults to 1 MiB per body. Dropdowns and dialogs require modern browsers with native Popover and Dialog APIs.
 
 ## Project Structure
 
@@ -29,12 +43,15 @@ ts-minimal-kit-web/
 │   ├── index.html     # Main HTML
 │   ├── styles.css     # Base styles
 │   └── utils.css      # Utility classes
+├── scripts/           # Build, demo, test and clean commands
+│   └── tests/         # Node.js tests, type checks and browser checks
 ├── dist/              # Compiled server (created automatically)
 ├── .gitignore         # Ignored files
 ├── package.json       # Project settings
-├── tsconfig.json      # Editor root (references server/client)
+├── tsconfig.json      # Editor root (references server, client, demo)
 ├── tsconfig.server.json  # Server TypeScript config
 ├── tsconfig.client.json  # Client TypeScript config
+├── tsconfig.showcase.json # Isolated demo build
 ├── EXAMPLES.md        # Component examples
 ├── CLAUDE.md          # Guide for AI
 └── README.md          # This file
@@ -94,15 +111,27 @@ npm install
 **Development:**
 
 ```bash
-npm run dev          # Recompile server + client on change (doesn't run the server)
-npm run build:start  # Build and run
-npm run start        # Run server only
-npm run clean        # Clean artifacts
-npm run build:start:showcase  # Build and run showcase
+npm run dev                   # Watch both projects without starting the server
+npm run build                 # Compile both projects
+npm start                     # Serve the compiled app
+npm run build:start           # Build and serve the app
+npm run build:showcase        # Build the server, demo and offline HTML
+npm run start:showcase        # Serve the existing demo
+npm run build:start:showcase  # Build and serve the demo
+npm test                      # Type checks and isolated Node.js tests
+npm run clean                 # Remove generated outputs
 
 # CLI options: --port (-p), --host (-h), --public (-d); env: PORT, HOST, PUBLIC_DIR
 # node dist/app.js --port 4000 --public ./my-public
 ```
+
+Use `dev:client`, `dev:server`, `build:client` or `build:server` for one project. Both compilers keep the last successful output on type errors.
+
+SHOWCASE builds into `.tmp/showcase/`. Open `.tmp/showcase/offline.html` directly for a standalone demo. Tests compile into `.tmp/test/` and type-check SHOWCASE without rewriting it.
+
+After building SHOWCASE, run `node scripts/tests/browser.mjs` for optional layout and keyboard checks in headless Chrome. Set `CHROME` to the browser executable if needed.
+
+`clean` removes both temporary build folders, compiler caches and unmodified files recorded by the build and watch scripts. It preserves other files in `public/` and `dist/`. Stop watchers before cleaning.
 
 ## Features
 
@@ -129,7 +158,7 @@ npm run build:start:showcase  # Build and run showcase
 
 ### Components
 
-Layouts: cards, sections, grids, flex, tabs.
+Layouts: cards, stacks, grids, flex, tabs.
 Forms: inputs, selects, checkboxes, tables.
 Actions: buttons, dropdowns, modals.
 Feedback: alerts, toasts, badges.
