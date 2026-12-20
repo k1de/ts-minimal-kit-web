@@ -2,7 +2,7 @@
 
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { promises as fs } from 'node:fs';
-import { join, extname, resolve, sep } from 'node:path';
+import { join, extname, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { api } from './api.js';
 import { compressors, compressibleTypes, getEncoding, varyWithEncoding } from './compress.js';
@@ -13,6 +13,7 @@ const { values: args } = parseArgs({
         port: { type: 'string', short: 'p' },
         host: { type: 'string', short: 'h' },
         public: { type: 'string', short: 'd' },
+        'allowed-hosts': { type: 'string' },
     },
     strict: false,
 });
@@ -21,6 +22,13 @@ const { values: args } = parseArgs({
 const PORT = Number(args.port) || Number(process.env.PORT) || 3000;
 const HOST = (typeof args.host === 'string' && args.host) || process.env.HOST || undefined;
 const PUBLIC_DIR = resolve((typeof args.public === 'string' && args.public) || process.env.PUBLIC_DIR || 'public');
+
+// DNS rebinding: a loopback-only server answers to loopback names and the listed hosts (e.g. a domain behind a proxy)
+const isLoopback = (host: string) => /^(localhost|127(\.\d+){3}|::1|\[::1\])$/.test(host) || host.endsWith('.localhost');
+const ALLOWED_HOSTS = ((typeof args['allowed-hosts'] === 'string' && args['allowed-hosts']) || process.env.ALLOWED_HOSTS || '')
+    .split(',').map((host) => host.trim().toLowerCase()).filter(Boolean);
+const CHECK_HOST = (HOST !== undefined && isLoopback(HOST)) || ALLOWED_HOSTS.length > 0;
+const hostAllowed = (url: URL) => !CHECK_HOST || isLoopback(url.hostname) || ALLOWED_HOSTS.includes(url.hostname);
 
 // Types
 type HookFn = (req: IncomingMessage, res: ServerResponse, url: URL) => void | Promise<void>;
@@ -93,6 +101,9 @@ function decodePath(pathname: string): string {
     }
 }
 
+// A path with a dot-named segment, URL or file system separators
+const isHidden = (path: string) => path.split(/[\\/]/).some((part) => part.startsWith('.') && part !== '.well-known');
+
 // Serve static files
 async function serveStatic(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     try {
@@ -112,9 +123,16 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, url: URL):
             return;
         }
 
+        // Hidden files stay private (except .well-known) by the requested and the physical path,
+        // so a symlink can neither lead outside the public directory nor into a hidden folder inside it
+        const [root, real] = await Promise.all([fs.realpath(PUBLIC_DIR), fs.realpath(filePath)]);
+        if (!real.startsWith(root + sep) || isHidden(pathname) || isHidden(relative(root, real))) {
+            throw new Error('Not public'); // Same 404 as a missing file
+        }
+
         const ext = extname(filePath).toLowerCase(); // `PHOTO.JPG` is a .jpg too
         const contentType = mimeTypes[ext] || 'application/octet-stream';
-        let content: Buffer = await fs.readFile(filePath);
+        let content: Buffer = await fs.readFile(real);
 
         // Compress if supported (body then depends on Accept-Encoding, so caches must key on it)
         const compressible = compressibleTypes.has(ext);
@@ -206,10 +224,12 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     }
 
     try {
-        // Before hooks (a throwing hook fails the request with 500, never lets it through)
-        const passed = await runHooks(hooks.before, req, res, url, true);
-
-        if (!passed) {
+        if (!hostAllowed(url)) {
+            // DNS rebinding: another domain resolving to this loopback-only server
+            res.writeHead(403, { 'Content-Type': 'text/plain' });
+            res.end('403 Forbidden: unknown host, add it with --allowed-hosts or ALLOWED_HOSTS');
+        } else if (!(await runHooks(hooks.before, req, res, url, true))) {
+            // Before hooks: a throwing hook fails the request with 500, never lets it through
             sendServerError(res, isApiPath(url.pathname));
         } else if (res.writable && !res.headersSent) {
             // Main logic (routed after hooks, which may rewrite url.pathname)
@@ -230,14 +250,16 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
 
 // Start server
 server.listen(PORT, HOST, () => {
-    const host = HOST || 'localhost';
+    const host = !HOST ? 'localhost' : HOST.includes(':') && !HOST.startsWith('[') ? `[${HOST}]` : HOST;
     const dim = '\x1b[90m';
     const cyan = '\x1b[36m';
     const reset = '\x1b[0m';
+    // Without --host the server is reachable from the network too, not only via localhost
+    const scope = HOST ? '' : `  ${dim}(all network interfaces)${reset}`;
     console.log(`
   ${dim}ts-minimal-kit-web${reset}
 
-  ${cyan}➜${reset}  http://${host}:${PORT}
+  ${cyan}➜${reset}  http://${host}:${PORT}${scope}
     `);
 });
 

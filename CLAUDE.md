@@ -66,7 +66,8 @@ this.updateText('content', String(result.data.users.length));
 
 -   Handlers and hooks receive `(req, res, url)`. Prefix unused parameters with `_`. Respond with named fields and a meaningful status. Use `await api.jsonZip(req, res, data)` for large responses.
 -   Validate parsed data. `api.parseBody(req)` defaults to 1 MiB. Let the router handle invalid JSON and oversized bodies. Override the byte limit per route when necessary.
--   Before hooks can enforce authentication and rewrite routes. Keep private files outside the public directory. Use `--host 127.0.0.1` for local-only services. The kit owns `--port/-p`, `--host/-h` and `--public/-d`.
+-   Before hooks can enforce authentication and rewrite routes. Keep private files outside the public directory. Hidden files and symlinks leading out of it are not served.
+-   Use `--host 127.0.0.1` for local-only services. The server then answers only to loopback host names. Add a proxied domain with `--allowed-hosts`. API writes that browsers send from other sites get 403. Set `api.allowCrossSite = true` only for an API meant for other sites. The kit owns `--port/-p`, `--host/-h`, `--public/-d` and `--allowed-hosts`.
 -   Close resources on disconnect. Use `res.once('close', ...)` for SSE timers. Keep startup responsive and expose readiness separately for slow services.
 
 ## Build and Check

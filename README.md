@@ -121,7 +121,7 @@ npm run build:start:showcase  # Build and serve the demo
 npm test                      # Type checks and isolated Node.js tests
 npm run clean                 # Remove generated outputs
 
-# CLI options: --port (-p), --host (-h), --public (-d); env: PORT, HOST, PUBLIC_DIR
+# CLI options: --port (-p), --host (-h), --public (-d), --allowed-hosts; env: PORT, HOST, PUBLIC_DIR, ALLOWED_HOSTS
 # node dist/app.js --port 4000 --public ./my-public
 ```
 

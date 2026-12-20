@@ -284,7 +284,7 @@ api.get('/api/events', (_req, res) => {
 
 `api.json` and `api.jsonZip` serialize objects and arrays. Strings are sent as pre-encoded JSON. For a plain message use `api.json(res, { message })`. SSE strings are plain text.
 
-`api.put`, `api.delete` and `api.options` share the same handler signature. `api.basicAuth(req)` and `api.bearerAuth(req)` extract credentials. Verify them in your application and use `api.unauthorized(res)` on failure. `api.limiter.check(key, 5, 60000)` allows five attempts per minute in this process.
+`api.put`, `api.delete` and `api.options` share the same handler signature. `api.basicAuth(req)` and `api.bearerAuth(req)` extract credentials. Verify them in your application and use `api.unauthorized(res)` on failure. `api.limiter.check(key, 5, 60000)` allows five attempts per minute in this process. `POST`, `PUT` and `DELETE` that browsers send from other sites get 403 against CSRF. Set `api.allowCrossSite = true` for an API meant for other sites.
 
 ## Server Hooks
 
@@ -299,7 +299,7 @@ hooks.after.push((req, res, url) => {
 });
 ```
 
-Before hooks can rewrite `url.pathname` or end the response. A thrown error stops dispatch and produces 500 or aborts a started response. After hooks run for every parsed URL. An invalid URL returns 400 before hooks. Keep private files outside the public directory.
+Before hooks can rewrite `url.pathname` or end the response. A thrown error stops dispatch and produces 500 or aborts a started response. After hooks run for every parsed URL. An invalid URL returns 400 before hooks. Keep private files outside the public directory. Hidden files, except `.well-known`, and symlinks leading out of it return 404. With `--host 127.0.0.1` the server answers only to loopback host names. List a proxied domain with `--allowed-hosts example.com` or `ALLOWED_HOSTS`.
 
 ## Compression
 

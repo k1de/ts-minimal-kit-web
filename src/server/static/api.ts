@@ -17,6 +17,22 @@ interface Route {
     handler: Handler;
 }
 
+/** A write a browser sends from another site (CSRF): Fetch Metadata, or Origin in browsers without it */
+function isCrossSiteWrite(req: IncomingMessage): boolean {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? 'GET')) return false;
+    const site = req.headers['sec-fetch-site'];
+    if (site) return site === 'cross-site';
+    const origin = req.headers.origin;
+    if (origin === undefined) return false; // Not a browser: curl, server-to-server
+    try {
+        // Parse Host with the origin's scheme: both drop its default port (:443, :80) and lowercase the name
+        const source = new URL(origin);
+        return source.host !== new URL(`${source.protocol}//${req.headers.host}`).host;
+    } catch {
+        return true; // Opaque origin "null": sandboxed frames, local files
+    }
+}
+
 /**
  * Rate Limiter
  */
@@ -57,6 +73,8 @@ export class ApiRouter {
     private streams = new Set<ServerResponse>(); // Open SSE responses
     public limiter = new RateLimiter();
     public bodyLimit = 1024 * 1024;
+    /** Accept POST, PUT and DELETE that browsers send from other sites. Off against CSRF */
+    public allowCrossSite = false;
 
     /**
      * Add route
@@ -276,6 +294,10 @@ export class ApiRouter {
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
         const method = req.method || 'GET';
         const path = url.pathname;
+        if (!this.allowCrossSite && isCrossSiteWrite(req)) {
+            this.json(res, { error: 'Cross-site request blocked' }, 403);
+            return;
+        }
 
         // Find matching route
         for (const route of this.routes) {
