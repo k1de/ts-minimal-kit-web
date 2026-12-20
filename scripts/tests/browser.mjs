@@ -25,11 +25,21 @@ function check() {
         { text: 'Skip', hidden: true }, { text: 'First' }, { text: 'Skip', disabled: true },
         { text: 'Skip', className: 'hidden' }, { text: 'Last' },
     ], { id: 'actions' }));
-    get('actions-btn').click();
-    assert(document.activeElement.textContent === 'First', 'Dropdown focus');
+    const trigger = get('actions-btn');
+    const menu = get('actions-menu');
+    menu.addEventListener('beforetoggle', event => event.preventDefault(), { once: true });
+    trigger.click();
+    assert(!menu.matches(':popover-open') && trigger.ariaExpanded === 'false', 'Cancelled dropdown marked open');
+    window.dispatchEvent(new Event('resize'));
+    window.dispatchEvent(new Event('scroll'));
+    assert(!menu.style.top, 'Cancelled dropdown was positioned');
+
+    trigger.click();
+    assert(trigger.ariaExpanded === 'true' && document.activeElement.textContent === 'First', 'Dropdown focus after retry');
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
     assert(document.activeElement.textContent === 'Last', 'Dropdown keyboard navigation');
-    get('actions-btn').click();
+    trigger.click();
+    assert(trigger.ariaExpanded === 'false' && document.activeElement === trigger, 'Dropdown close');
 
     const content = app.card(app.text(word) + app.button('OK'), { gap: 8, id: 'content' });
     app.modal(content, { gap: 8, style: { maxHeight: 160 } });
@@ -40,22 +50,94 @@ function check() {
         (document.activeElement || document.body).dispatchEvent(event);
         return event.defaultPrevented;
     };
-    assert(!escape(), 'Escape closes a regular modal');
+    assert(!escape(), 'Regular modal intercepted Escape');
     app.closeModal();
 
-    app.modal(app.text('Required') + app.button('OK'), { block: true, gap: 8 });
-    assert(escape(), 'Escape closes a blocking modal');
+    let clicks = 0;
+    app.modal(app.heading('Required') + app.dropdown('Actions', [{ text: 'OK' }], { id: 'inner' }), {
+        id: 'required', block: true, gap: 8, style: { transform: 'translateZ(0)' }, onclick: () => clicks++,
+    });
+    const dialog = get('required');
+    assert(escape(), 'Blocking modal missed Escape');
+    get('inner-btn').click();
+    assert(get('inner-btn').ariaExpanded === 'true', 'Dropdown did not open');
+    escape();
+    assert(get('inner-btn').ariaExpanded === 'false' && dialog.open && escape(), 'Escape inside dropdown');
+    assert(clicks === 1, 'Dialog missed its content click');
+    const seen = [];
+    const watch = event => seen.push(event.target);
+    document.addEventListener('click', watch);
+    for (const type of ['pointerdown', 'click']) dialog.dispatchEvent(new PointerEvent(type, { bubbles: true }));
+    // Pressed on content, released on the backdrop: the click targets the dialog outside its box
+    get('inner-btn').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    dialog.dispatchEvent(new PointerEvent('click', { bubbles: true }));
+    document.removeEventListener('click', watch);
+    assert(clicks === 1 && dialog.open, 'Backdrop triggered dialog action');
+    assert(seen.length === 2, 'Backdrop clicks hidden from the page');
     app.toast('Saved', { duration: 0 });
     const dismiss = document.querySelector('.toast-close');
     dismiss.parentElement.getAnimations().forEach(animation => animation.finish()); // Slides in from off-screen
     const spot = dismiss.getBoundingClientRect();
     assert(document.elementFromPoint(spot.x + spot.width / 2, spot.y + spot.height / 2) === dismiss, 'Toast under modal');
+    const targets = [];
+    const record = event => targets.push(event.target);
+    document.addEventListener('click', record);
+    const toast = dismiss.parentElement;
+    toast.click();
+    dismiss.focus();
+    dismiss.click();
+    assert(targets.length === 2 && targets[0] === toast && targets[1] === dismiss, 'Modal swallowed toast clicks');
+    assert(!dismiss.isConnected && clicks === 1 && dialog.open && document.activeElement === dialog, 'Toast dismissal leaked');
+
+    app.toast('Keep', { duration: 0 });
+    const keep = document.querySelector('.toast-close');
+    app.updateHtml('required', app.div(app.heading('Title') + app.button('OK'), { id: 'section' }));
+    get('section').querySelector('button').focus();
+    app.updateHtml('section', app.heading('New title'));
+    assert(document.activeElement === dialog, 'Nested update lost focus');
+    assert(get(dialog.getAttribute('aria-labelledby'))?.textContent === 'New title', 'Stale dialog title');
+    app.updateText('required', 'Text');
+    assert(!dialog.hasAttribute('aria-labelledby') && dialog.contains(keep), 'Dialog content update');
     app.closeModal();
     assert(get('toast').parentElement === document.body && get('modal').hidden && !escape(), 'Modal cleanup');
-    dismiss.click();
+    keep.click();
+    document.removeEventListener('click', record);
+    assert(targets.length === 3 && targets[2] === keep, 'Toast click after modal close');
 
-    app.html(app.stack(app.canvas({ id: 'canvas', width: 200, height: 100 }), 8));
-    assert(get('canvas').offsetWidth === 200, 'Canvas stretched');
+    app.modal(app.button('OK'), { id: 'named', 'aria-label': 'Explicit', block: true });
+    app.updateHtml('named', app.heading('Replacement'));
+    assert(get('named').ariaLabel === 'Explicit' && !get('named').hasAttribute('aria-labelledby'), 'Explicit dialog name');
+    app.updateHtml('modal', '');
+    assert(get('toast').parentElement === document.body && !escape(), 'Clearing the modal slot lost toasts or leaked Escape');
+
+    app.modal(app.input({ onfocus: () => app.closeModal() }));
+    assert(get('modal').hidden && get('toast').parentElement === document.body, 'Closing on focus lost toasts');
+    app.html(app.button('Open', { id: 'open' }));
+    get('open').focus();
+    get('open').onfocus = () => app.modal(app.button('Next'), { id: 'next', block: true });
+    app.modal(app.button('First'));
+    app.closeModal();
+    assert(get('next')?.open && get('next').contains(get('toast')), 'Focus restoration discarded the new dialog');
+    get('open').onfocus = null;
+    app.closeModal();
+
+    document.addEventListener('beforetoggle', e => e.preventDefault(), { once: true, capture: true });
+    app.modal(app.button('Cancel'), { block: true });
+    assert(get('modal').hidden && !escape(), 'Cancelled showModal leaked Escape');
+
+    const canvas = app.canvas({ id: 'canvas', width: 200, height: 100 });
+    const wide = { style: { width: 480 } };
+    for (const html of [
+        app.stack(canvas, wide), app.flex([canvas], { ...wide, direction: 'col' }),
+        app.flex([canvas, app.div('', { style: { height: 175 } })], wide),
+    ]) {
+        app.html(html);
+        assert(get('canvas').offsetWidth === 200 && get('canvas').offsetHeight === 100, 'Canvas stretched');
+    }
+    app.html(app.stack(canvas, { style: { width: 140 } }));
+    const narrow = get('canvas');
+    assert(narrow.offsetWidth === 140 && narrow.offsetHeight === 70, 'Canvas overflow or distortion');
+    assert(narrow.width === 200 && narrow.height === 100, 'Canvas resolution changed');
 
     app.onHashChange('layouts');
     document.documentElement.style.fontSize = '32px';

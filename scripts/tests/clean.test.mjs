@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -30,4 +30,35 @@ test('clean removes recorded outputs and keeps manual files and edits', t => {
     assert.equal(readFileSync(join(cwd, 'public/edited.js'), 'utf8'), 'edited');
     assert.equal(readFileSync(join(cwd, 'public/manual.js'), 'utf8'), 'compiled');
     assert.equal(readFileSync(join(cwd, '.tmp/other'), 'utf8'), 'keep');
+});
+
+test('build tracks a linked project but clean never follows links inside public', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'kit-linked-'));
+    t.after(() => rmSync(dir, { force: true, recursive: true }));
+    const root = join(dir, 'project');
+    const cwd = join(dir, 'alias');
+    const link = (target, path) => symlinkSync(target, path, process.platform === 'win32' ? 'junction' : 'dir');
+    const run = (name, ...args) => execFileSync(process.execPath, [
+        fileURLToPath(new URL('../' + name + '.mjs', import.meta.url)), ...args,
+    ], { cwd, env: { ...process.env, PWD: cwd } });
+
+    mkdirSync(join(root, 'src/linked'), { recursive: true });
+    mkdirSync(join(root, 'public/local'), { recursive: true });
+    link(root, cwd);
+    link(fileURLToPath(new URL('../../node_modules', import.meta.url)), join(root, 'node_modules'));
+    link(join(root, 'public/local'), join(root, 'public/linked'));
+    writeFileSync(join(root, 'tsconfig.client.json'), JSON.stringify({
+        compilerOptions: {
+            rootDir: 'src', outDir: 'public', tsBuildInfoFile: '.tmp/client.tsbuildinfo', types: [], skipLibCheck: true,
+        },
+        include: ['src/**/*.ts'],
+    }));
+    writeFileSync(join(root, 'src/index.ts'), 'export const a = 1;');
+    writeFileSync(join(root, 'src/linked/keep.ts'), 'export const b = 2;');
+    run('build', 'client');
+    const outputs = JSON.parse(readFileSync(join(root, '.tmp/client.outputs.json'), 'utf8'));
+    assert.deepEqual(Object.keys(outputs), ['public/index.js']);
+    run('clean');
+    assert.ok(!existsSync(join(root, 'public/index.js')));
+    assert.ok(existsSync(join(root, 'public/local/keep.js')));
 });

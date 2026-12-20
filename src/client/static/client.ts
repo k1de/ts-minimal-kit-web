@@ -555,6 +555,7 @@ class ClientApp {
     /** Marks the toast container's place while a modal holds it */
     private toastAnchor = document.createComment('toast');
     private modalAbort?: AbortController;
+    private modalTitle?: string;
 
     /** Attributes where an empty value differs from none: alt="" marks a decorative image, value="" an empty choice */
     private static readonly emptyValueAttrs = new Set(['alt', 'value']);
@@ -627,6 +628,7 @@ class ClientApp {
     }
 
     private render(el: HTMLElement, html: string, append = false): void {
+        html = String(html ?? '');
         const interactive = html.includes('data-kit-bind=');
         if (!append) {
             el.innerHTML = html;
@@ -672,7 +674,7 @@ class ClientApp {
                 throw new TypeError('Invalid attribute name');
             }
             if (value === '' && !ClientApp.emptyValueAttrs.has(name)) continue;
-            if (typeof value === 'boolean' && !/^(aria|data)-/.test(name)) {
+            if (typeof value === 'boolean' && name !== 'value' && !/^(aria|data)-/.test(name)) {
                 if (value) result += ` ${key}`;
                 continue;
             }
@@ -856,7 +858,7 @@ class ClientApp {
         // Set inner content (the menu is replaced, so keep its horizontal scroll)
         const scrollLeft = this.navContainer.querySelector('.nav-menu')?.scrollLeft ?? 0;
         const html = `
-            <div id="nav-brand" class="nav-brand">${brand || ''}</div>
+            <div id="nav-brand" class="nav-brand">${brand ?? ''}</div>
             <ul class="nav-menu">${navItems}</ul>
         `;
         this.setMenuHtml(this.navContainer, html);
@@ -883,9 +885,10 @@ class ClientApp {
                     })
                     .join('');
 
+                const title = String(section.title ?? '');
                 return `
                 <div${sectionAttrs}>
-                    ${section.title ? `<div class="sidebar-title">${this.escapeHtml(section.title)}</div>` : ''}
+                    ${title ? `<div class="sidebar-title">${this.escapeHtml(title)}</div>` : ''}
                     <ul class="sidebar-menu">${items}</ul>
                 </div>
             `;
@@ -896,7 +899,7 @@ class ClientApp {
         this.applyMenuLayout(this.sidebarContainer, 'sidebar', baseOptions);
 
         // Set inner content
-        const brandHtml = brand ? `<div id="sidebar-brand" class="sidebar-brand">${brand}</div>` : '';
+        const brandHtml = brand == null || brand === '' ? '' : `<div id="sidebar-brand" class="sidebar-brand">${brand}</div>`;
         this.setMenuHtml(this.sidebarContainer, `${brandHtml}${content}`);
 
         if (!this.sidebarInitialized) this.toggleSidebar(true);
@@ -1122,7 +1125,7 @@ class ClientApp {
     stack(content: string | readonly string[], options: Spacing | LayoutOptions = 'm'): string {
         const settings = typeof options === 'object' && options !== null ? options : { gap: options };
         const { gap = 'm', ...attrs } = settings;
-        return this.div(typeof content === 'string' ? content : content.join(''), { ...attrs, gap });
+        return this.div(Array.isArray(content) ? content.join('') : String(content ?? ''), { ...attrs, gap });
     }
 
     /** Create a flex container */
@@ -1298,7 +1301,9 @@ class ClientApp {
 
     /** Optional label and hint stay with their control. */
     private field<T extends FieldOptions>(options: T, tag: 'input' | 'textarea' | 'select', content = ''): string {
-        const { label, hint, gap, padding, ...base } = options;
+        const { label: caption, hint: description, gap, padding, ...base } = options;
+        const label = String(caption ?? '');
+        const hint = String(description ?? '');
         const control: StylingOptions = this.normalizeOptions(base);
         if (label || hint) control.id ||= this.generateId(tag);
         const id = control.id || '';
@@ -1388,7 +1393,8 @@ class ClientApp {
         const menu = this.normalizeLayout({ id: menuId, gap, padding });
         const container = { id };
         this.prepare(container, (el) => this.bindDropdown(el));
-        const button = this.button(text ? `${text} ▼` : '▼', {
+        const label = String(text ?? '');
+        const button = this.button(label ? `${label} ▼` : '▼', {
             ...base, id: `${id}-btn`, 'aria-controls': menuId, 'aria-expanded': false,
         });
         const actions = items.map(({ text, ...item }, i) => {
@@ -1423,33 +1429,31 @@ class ClientApp {
             if (menu.isConnected && menu.matches(':popover-open')) menu.hidePopover();
             if (trigger.isConnected) trigger.focus({ preventScroll: true });
         };
+        // Removing a popover from the DOM does not fire beforetoggle.
+        const observer = new MutationObserver(() => { if (!menu.isConnected) cleanup(); });
+        const cleanup = () => {
+            trigger.setAttribute('aria-expanded', 'false');
+            observer.disconnect();
+            window.removeEventListener('resize', position);
+            window.removeEventListener('scroll', position, true);
+        };
+        menu.addEventListener('beforetoggle', (event) => {
+            if ((event as ToggleEvent).newState === 'closed') cleanup();
+        });
         // Let the browser recognize a click on the trigger during light dismissal.
         trigger.popoverTargetElement = menu;
         trigger.addEventListener('click', (event) => {
             event.preventDefault();
             if (menu.matches(':popover-open')) return close();
             menu.showPopover();
+            if (!menu.matches(':popover-open')) return; // beforetoggle can cancel opening.
+            trigger.setAttribute('aria-expanded', 'true');
+            observer.observe(document.body, { childList: true, subtree: true });
+            window.addEventListener('resize', position);
+            window.addEventListener('scroll', position, true);
             position();
             menu.scrollTop = 0;
             actions()[0]?.focus();
-        });
-        // Removing a popover from the DOM does not fire beforetoggle.
-        const cleanup = () => {
-            observer.disconnect();
-            window.removeEventListener('resize', position);
-            window.removeEventListener('scroll', position, true);
-        };
-        const observer = new MutationObserver(() => { if (!menu.isConnected) cleanup(); });
-        menu.addEventListener('beforetoggle', (event) => {
-            const open = (event as ToggleEvent).newState === 'open';
-            trigger.setAttribute('aria-expanded', String(open));
-            if (open) {
-                observer.observe(document.body, { childList: true, subtree: true });
-                window.addEventListener('resize', position);
-                window.addEventListener('scroll', position, true);
-            } else {
-                cleanup();
-            }
         });
         menu.addEventListener('click', event => {
             if ((event.target as Element).closest('button:enabled')) close();
@@ -1484,60 +1488,89 @@ class ClientApp {
 
     closeModal(): void {
         this.modalAbort?.abort();
+        this.modalAbort = undefined;
+        this.modalTitle = undefined;
         // Return toasts to the page before the dialog is discarded
-        if (this.toastAnchor.isConnected) this.toastAnchor.replaceWith(this.toastContainer);
+        if (this.toastAnchor.isConnected) {
+            this.toastContainer.removeAttribute('popover');
+            this.toastAnchor.replaceWith(this.toastContainer);
+        }
         this.modalContainer.querySelector('dialog')?.close();
+        if (this.modalAbort) return; // Restoring focus opened a new dialog.
         this.modalContainer.replaceChildren();
         this.modalContainer.hidden = true;
+    }
+
+    /** Keep notifications interactive and viewport-relative even inside a transformed dialog. */
+    private attachToasts(dialog: HTMLDialogElement): void {
+        dialog.append(this.toastContainer);
+        if (!('popover' in this.toastContainer)) return;
+        this.toastContainer.popover = 'manual';
+        this.toastContainer.showPopover();
+    }
+
+    /** Follow the first heading across content updates, preserving explicit labels. */
+    private labelModal(dialog: HTMLDialogElement): void {
+        const label = dialog.getAttribute('aria-labelledby');
+        if (dialog.hasAttribute('aria-label') || (label !== null && label !== this.modalTitle)) return;
+        const heading = dialog.querySelector('h1,h2,h3,h4,h5,h6');
+        if (heading) heading.id ||= this.generateId('modal-title');
+        this.modalTitle = heading?.id;
+        if (label === this.modalTitle) return;
+        if (heading) dialog.setAttribute('aria-labelledby', heading.id);
+        else dialog.removeAttribute('aria-labelledby');
     }
 
     /** Native focus management, Escape and backdrop dismissal unless blocked. */
     modal(content: string, options: ModalOptions = {}): void {
         if (typeof options !== 'object' || !options) throw new TypeError('Use modal(content, { block: true })');
-        const { block, ...attrs } = options;
+        const { block, onclick, ...attrs } = options;
         const modal = this.normalizeLayout(attrs);
-        this.processEvent(modal, 'modal');
         const html = `<dialog${this.buildAttrs(modal, 'modal')}>${content}</dialog>`;
         this.closeModal();
+        if (this.modalAbort) return;
         const controller = new AbortController();
         this.modalAbort = controller;
         this.render(this.modalContainer, html);
         this.modalContainer.hidden = false;
         const dialog = this.modalContainer.querySelector('dialog')!;
-        const heading = dialog.querySelector('h1,h2,h3,h4,h5,h6');
-        if (heading && !dialog.hasAttribute('aria-label') && !dialog.hasAttribute('aria-labelledby')) {
-            heading.id ||= this.generateId('modal-title');
-            dialog.setAttribute('aria-labelledby', heading.id);
-        }
-        dialog.addEventListener('cancel', (event) => {
-            if (block) event.preventDefault();
-        });
+        dialog.removeAttribute('open'); // Only showModal() can open it in the top layer.
+        this.labelModal(dialog);
         if (block) {
+            dialog.setAttribute('closedby', 'none');
+            dialog.addEventListener('cancel', event => event.preventDefault());
             // Chrome lets a page cancel Escape only after recent user activation: stop the key itself.
             // An open dropdown inside still closes on Escape.
             document.addEventListener('keydown', (event) => {
-                if (event.key === 'Escape' && !event.isComposing && !dialog.querySelector(':popover-open')) {
-                    event.preventDefault();
-                }
+                if (event.key !== 'Escape' || event.isComposing) return;
+                if ('popover' in dialog && dialog.querySelector(':popover-open:not([popover="manual"])')) return;
+                event.preventDefault();
             }, { capture: true, signal: controller.signal });
         }
         const outside = (e: MouseEvent) => {
+            if (e.target !== dialog) return false;
             const rect = dialog.getBoundingClientRect();
-            return e.target === dialog && (e.clientX < rect.left || e.clientX > rect.right ||
-                e.clientY < rect.top || e.clientY > rect.bottom);
+            return e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
         };
         let backdrop = false;
         dialog.addEventListener('pointerdown', (event) => { backdrop = outside(event); });
         dialog.addEventListener('click', (event) => {
-            if (!block && backdrop && outside(event)) dialog.close();
+            // A click that ends on the backdrop is not a content click; it dismisses only if it also started there
+            if (outside(event)) {
+                if (backdrop && !block) dialog.close();
+                return;
+            }
+            // Dismissing a toast detaches it before the click bubbles here: check the dispatch path
+            if (onclick && !event.composedPath().includes(this.toastContainer)) onclick(dialog, event);
         });
         dialog.addEventListener('close', () => {
             if (dialog.parentElement === this.modalContainer) this.closeModal();
         });
         dialog.showModal();
-        // The rest of the page is now inert and under the backdrop: show toasts inside the dialog
+        if (controller.signal.aborted) return; // A focus handler closed or replaced it.
+        if (!dialog.open || !dialog.isConnected) return this.closeModal();
         this.toastContainer.before(this.toastAnchor);
-        dialog.append(this.toastContainer);
+        this.attachToasts(dialog);
     }
 
     toast(content: string, options: ToastOptions = {}): void {
@@ -1549,11 +1582,16 @@ class ClientApp {
         close.className = 'toast-close';
         close.setAttribute('aria-label', 'Dismiss');
         close.textContent = '×';
-        toast.append(content, close);
+        toast.append(String(content), close);
         this.toastContainer.append(toast);
         let timer: number | undefined;
-        close.onclick = () => { clearTimeout(timer); toast.remove(); };
-        if (duration > 0 && Number.isFinite(duration)) timer = window.setTimeout(() => toast.remove(), duration);
+        const dismiss = () => {
+            clearTimeout(timer);
+            if (document.activeElement === close) this.toastContainer.closest('dialog')?.focus({ preventScroll: true });
+            toast.remove();
+        };
+        close.onclick = dismiss;
+        if (duration > 0 && Number.isFinite(duration)) timer = window.setTimeout(dismiss, duration);
     }
 
     // ========================================
@@ -1600,20 +1638,31 @@ class ClientApp {
         }
     }
 
-    /** Update HTML content of an element */
-    updateHtml(id: string, html: string): boolean {
+    private updateContent(id: string, write: (el: HTMLElement) => void): boolean {
         const el = this.get(id);
         if (!el) return false;
-        this.render(el, html);
+        if (el === this.modalContainer) {
+            this.closeModal();
+            if (this.modalAbort) return false;
+        }
+        write(el);
+        const dialog = this.modalAbort && el.closest('dialog');
+        if (dialog?.open && dialog.parentElement === this.modalContainer) {
+            this.labelModal(dialog);
+            if (el === dialog && this.toastAnchor.isConnected) this.attachToasts(dialog);
+            if (document.activeElement === document.body) dialog.focus({ preventScroll: true });
+        }
         return true;
+    }
+
+    /** Update HTML content of an element */
+    updateHtml(id: string, html: string): boolean {
+        return this.updateContent(id, el => this.render(el, html));
     }
 
     /** Update text content of an element */
     updateText(id: string, text: string): boolean {
-        const el = this.get(id);
-        if (!el) return false;
-        el.textContent = text;
-        return true;
+        return this.updateContent(id, el => { el.textContent = text; });
     }
 
     /** Get input element value */

@@ -113,7 +113,8 @@ body {
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 :where(button, input, select, textarea) { font: inherit; }
-img { max-width: 100%; height: auto; }
+img, canvas { max-width: 100%; }
+:where(img) { height: auto; }
 :where(.main, .modal, .overlay-container, .toast) { overflow-wrap: anywhere; }
 :where(pre, .table, .tabs) { overflow-wrap: normal; }
 :where(h1, h2, h3, h4, h5, h6) { line-height: 1.3; }
@@ -720,8 +721,11 @@ pre code {
 .toast-container {
     --toast-top: var(--space-l);
     position: fixed;
-    top: var(--toast-top);
-    right: var(--space-l);
+    inset: var(--toast-top) var(--space-l) auto auto;
+    width: auto;
+    height: auto;
+    border: 0;
+    background: none;
     max-height: calc(100dvh - var(--toast-top) - var(--space-s));
     padding: var(--space-s);
     margin: calc(-1 * var(--space-s));

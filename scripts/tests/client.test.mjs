@@ -45,6 +45,22 @@ test('leaf text, attributes, code and form values are escaped once', () => {
     assert.match(app.link('test', { href: '/page#top' }), /href="\/page#top"/);
 });
 
+test('zero and false survive as text and form values, disabled stays boolean', () => {
+    const ui = Object.assign(Object.create(ClientApp.prototype), {
+        mainContainer: {}, bindings: new Map(), bindingCounter: 0, elementIdCounter: 0,
+    });
+    ui.html(0);
+    assert.equal(ui.mainContainer.innerHTML, '0');
+    assert.match(ui.stack(0), />0<\/div>/);
+    const field = ui.input({ id: 'count', label: 0, hint: 0, value: false, disabled: false });
+    assert.match(field, />0<\/label>/);
+    assert.match(field, />0<\/p>/);
+    assert.match(field, /value="false"/);
+    assert.doesNotMatch(field, /disabled/);
+    assert.match(ui.dropdown(0, []), />0 ▼<\/button>/);
+    assert.match(ui.select({ options: [{ text: 0, value: false }], selected: false }), /value="false" selected>0</);
+});
+
 test('same id in consecutive renders only binds the matching handler', async () => {
     const ui = Object.create(ClientApp.prototype);
     ui.bindings = new Map();
