@@ -1429,6 +1429,16 @@ class ClientApp {
             if (menu.isConnected && menu.matches(':popover-open')) menu.hidePopover();
             if (trigger.isConnected) trigger.focus({ preventScroll: true });
         };
+        // aria-expanded holds the state: the trigger opens synchronously, toggle covers other openers
+        const opened = () => {
+            if (!menu.matches(':popover-open') || trigger.getAttribute('aria-expanded') === 'true') return;
+            trigger.setAttribute('aria-expanded', 'true');
+            observer.observe(document.body, { childList: true, subtree: true });
+            window.addEventListener('resize', position);
+            window.addEventListener('scroll', position, true);
+            position();
+            menu.scrollTop = 0;
+        };
         // Removing a popover from the DOM does not fire beforetoggle.
         const observer = new MutationObserver(() => { if (!menu.isConnected) cleanup(); });
         const cleanup = () => {
@@ -1440,20 +1450,16 @@ class ClientApp {
         menu.addEventListener('beforetoggle', (event) => {
             if ((event as ToggleEvent).newState === 'closed') cleanup();
         });
+        // showPopover() or a popovertarget button elsewhere: toggle arrives a task later and keeps focus where it is
+        menu.addEventListener('toggle', opened);
         // Let the browser recognize a click on the trigger during light dismissal.
         trigger.popoverTargetElement = menu;
         trigger.addEventListener('click', (event) => {
             event.preventDefault();
             if (menu.matches(':popover-open')) return close();
             menu.showPopover();
-            if (!menu.matches(':popover-open')) return; // beforetoggle can cancel opening.
-            trigger.setAttribute('aria-expanded', 'true');
-            observer.observe(document.body, { childList: true, subtree: true });
-            window.addEventListener('resize', position);
-            window.addEventListener('scroll', position, true);
-            position();
-            menu.scrollTop = 0;
-            actions()[0]?.focus();
+            opened();
+            if (menu.matches(':popover-open')) actions()[0]?.focus(); // beforetoggle can cancel opening
         });
         menu.addEventListener('click', event => {
             if ((event.target as Element).closest('button:enabled')) close();
@@ -1526,7 +1532,8 @@ class ClientApp {
         if (typeof options !== 'object' || !options) throw new TypeError('Use modal(content, { block: true })');
         const { block, onclick, ...attrs } = options;
         const modal = this.normalizeLayout(attrs);
-        const html = `<dialog${this.buildAttrs(modal, 'modal')}>${content}</dialog>`;
+        if (onclick) modal.id ||= this.generateId('modal');
+        const html = `<dialog${this.buildAttrs(modal, onclick ? 'modal cursor-pointer' : 'modal')}>${content}</dialog>`;
         this.closeModal();
         if (this.modalAbort) return;
         const controller = new AbortController();
@@ -1552,13 +1559,16 @@ class ClientApp {
             const rect = dialog.getBoundingClientRect();
             return e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
         };
-        let backdrop = false;
-        dialog.addEventListener('pointerdown', (event) => { backdrop = outside(event); });
+        let fromBackdrop = false;
+        // Capture: a child stopping propagation must not leave the flag from an earlier gesture
+        dialog.addEventListener('pointerdown', (event) => { fromBackdrop = outside(event); }, true);
         dialog.addEventListener('click', (event) => {
-            // A click that ends on the backdrop is not a content click; it dismisses only if it also started there
-            if (outside(event)) {
-                if (backdrop && !block) dialog.close();
-                return;
+            // A pointer gesture that starts or ends on the backdrop lands on the dialog itself: not a content click.
+            // It dismisses only if it does both. dialog.click() and keyboard clicks have detail 0.
+            if (event.detail > 0) {
+                const toBackdrop = outside(event);
+                if (fromBackdrop && toBackdrop && !block) dialog.close();
+                if (fromBackdrop || toBackdrop) return;
             }
             // Dismissing a toast detaches it before the click bubbles here: check the dispatch path
             if (onclick && !event.composedPath().includes(this.toastContainer)) onclick(dialog, event);

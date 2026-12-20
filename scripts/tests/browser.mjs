@@ -41,6 +41,16 @@ function check() {
     trigger.click();
     assert(trigger.ariaExpanded === 'false' && document.activeElement === trigger, 'Dropdown close');
 
+    app.html(app.dropdown('Menu', [{ text: 'One' }], { id: 'outer' }));
+    const outer = get('outer-menu');
+    get('outer-btn').focus();
+    outer.showPopover();
+    outer.dispatchEvent(new ToggleEvent('toggle', { oldState: 'closed', newState: 'open' })); // The browser sends it a task later
+    assert(get('outer-btn').ariaExpanded === 'true' && outer.style.top !== '', 'Dropdown opened from code');
+    assert(document.activeElement === get('outer-btn'), 'Opening from code moved focus');
+    outer.hidePopover();
+    assert(get('outer-btn').ariaExpanded === 'false', 'Dropdown closed from code');
+
     const content = app.card(app.text(word) + app.button('OK'), { gap: 8, id: 'content' });
     app.modal(content, { gap: 8, style: { maxHeight: 160 } });
     const card = get('content');
@@ -67,13 +77,16 @@ function check() {
     const seen = [];
     const watch = event => seen.push(event.target);
     document.addEventListener('click', watch);
-    for (const type of ['pointerdown', 'click']) dialog.dispatchEvent(new PointerEvent(type, { bubbles: true }));
-    // Pressed on content, released on the backdrop: the click targets the dialog outside its box
-    get('inner-btn').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    dialog.dispatchEvent(new PointerEvent('click', { bubbles: true }));
+    // Real clicks carry detail 1; a gesture touching the backdrop lands on the dialog itself
+    const box = dialog.getBoundingClientRect();
+    const press = (target, x = 0, y = 0) => target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: x, clientY: y }));
+    const release = (x = 0, y = 0) => dialog.dispatchEvent(new PointerEvent('click', { bubbles: true, detail: 1, clientX: x, clientY: y }));
+    press(dialog); release(); // Backdrop
+    press(get('inner-btn')); release(); // Content to backdrop
+    press(dialog); release(box.x + box.width / 2, box.y + box.height / 2); // Backdrop to content
     document.removeEventListener('click', watch);
     assert(clicks === 1 && dialog.open, 'Backdrop triggered dialog action');
-    assert(seen.length === 2, 'Backdrop clicks hidden from the page');
+    assert(seen.length === 3, 'Backdrop clicks hidden from the page');
     app.toast('Saved', { duration: 0 });
     const dismiss = document.querySelector('.toast-close');
     dismiss.parentElement.getAnimations().forEach(animation => animation.finish()); // Slides in from off-screen
@@ -103,6 +116,20 @@ function check() {
     keep.click();
     document.removeEventListener('click', record);
     assert(targets.length === 3 && targets[2] === keep, 'Toast click after modal close');
+
+    let taps = 0;
+    app.modal(app.text('Tap', { id: 'tap-text' }), { onclick: () => taps++ });
+    const tap = document.querySelector('#modal dialog');
+    get('tap-text').addEventListener('pointerdown', event => event.stopPropagation());
+    tap.click();
+    tap.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); // Backdrop press, then pointercancel: no click
+    tap.click();
+    assert(taps === 2 && tap.id.startsWith('modal-') && tap.classList.contains('cursor-pointer'), 'Clickable dialog');
+    const middle = tap.getBoundingClientRect();
+    get('tap-text').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); // The child stops propagation
+    tap.dispatchEvent(new PointerEvent('click', { bubbles: true, detail: 1, clientX: middle.x + middle.width / 2, clientY: middle.y + middle.height / 2 }));
+    assert(taps === 3 && tap.open, 'Stale backdrop flag');
+    app.closeModal();
 
     app.modal(app.button('OK'), { id: 'named', 'aria-label': 'Explicit', block: true });
     app.updateHtml('named', app.heading('Replacement'));
