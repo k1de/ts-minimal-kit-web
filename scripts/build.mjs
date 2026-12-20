@@ -1,9 +1,9 @@
 // One TypeScript watcher. Track outputs across source renames for clean.
 import { spawn } from 'node:child_process';
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { relative, sep } from 'node:path';
+import { mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { fingerprint, folders, manifest, readOutputs } from './outputs.mjs';
+import { fingerprint, folders, manifest, readOutputs, root } from './outputs.mjs';
 
 const flags = process.argv.slice(2);
 const projects = Object.hasOwn(folders, flags[0]) ? [flags.shift()] : Object.keys(folders);
@@ -32,7 +32,14 @@ for await (const line of createInterface({ input: compiler.stdout })) {
         console.log(line);
         continue;
     }
-    const path = relative('.', line.slice(8)).split(sep).join('/');
+    // Resolve the folder only: fingerprint() must still see a symlinked file as one
+    const emitted = line.slice(8);
+    let path;
+    try {
+        path = relative(root, join(realpathSync(dirname(emitted)), basename(emitted))).split(sep).join('/');
+    } catch {
+        continue;
+    }
     const project = projects.find(name => path.startsWith(folders[name] + '/'));
     if (!project) continue;
     const hash = fingerprint(path);

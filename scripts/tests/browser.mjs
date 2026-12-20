@@ -35,7 +35,27 @@ function check() {
     app.modal(content, { gap: 8, style: { maxHeight: 160 } });
     const card = get('content');
     assert(card.scrollHeight === card.clientHeight && card.offsetHeight > 160, 'Dialog shrank its content');
+    const escape = () => {
+        const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        (document.activeElement || document.body).dispatchEvent(event);
+        return event.defaultPrevented;
+    };
+    assert(!escape(), 'Escape closes a regular modal');
     app.closeModal();
+
+    app.modal(app.text('Required') + app.button('OK'), { block: true, gap: 8 });
+    assert(escape(), 'Escape closes a blocking modal');
+    app.toast('Saved', { duration: 0 });
+    const dismiss = document.querySelector('.toast-close');
+    dismiss.parentElement.getAnimations().forEach(animation => animation.finish()); // Slides in from off-screen
+    const spot = dismiss.getBoundingClientRect();
+    assert(document.elementFromPoint(spot.x + spot.width / 2, spot.y + spot.height / 2) === dismiss, 'Toast under modal');
+    app.closeModal();
+    assert(get('toast').parentElement === document.body && get('modal').hidden && !escape(), 'Modal cleanup');
+    dismiss.click();
+
+    app.html(app.stack(app.canvas({ id: 'canvas', width: 200, height: 100 }), 8));
+    assert(get('canvas').offsetWidth === 200, 'Canvas stretched');
 
     app.onHashChange('layouts');
     document.documentElement.style.fontSize = '32px';

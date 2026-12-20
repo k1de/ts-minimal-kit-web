@@ -5,7 +5,7 @@
 
 /* Layout */
 .stack { display: flex; flex-direction: column; min-width: 0; }
-:where(.stack) > :where(.btn, .badge, .dropdown, a, img:not([width])) { width: fit-content; }
+:where(.stack) > :where(.btn, .badge, .dropdown, a, img:not([width]), canvas) { width: fit-content; }
 :where(.grid, .flex, .stack) > * { min-width: 0; }
 
 .flex { display: flex; flex-wrap: wrap; }

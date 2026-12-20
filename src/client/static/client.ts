@@ -552,6 +552,9 @@ class ClientApp {
     private overlayContainer: HTMLElement;
     private sidebarContainer: HTMLElement;
     private toastContainer: HTMLElement;
+    /** Marks the toast container's place while a modal holds it */
+    private toastAnchor = document.createComment('toast');
+    private modalAbort?: AbortController;
 
     /** Attributes where an empty value differs from none: alt="" marks a decorative image, value="" an empty choice */
     private static readonly emptyValueAttrs = new Set(['alt', 'value']);
@@ -1480,6 +1483,9 @@ class ClientApp {
     }
 
     closeModal(): void {
+        this.modalAbort?.abort();
+        // Return toasts to the page before the dialog is discarded
+        if (this.toastAnchor.isConnected) this.toastAnchor.replaceWith(this.toastContainer);
         this.modalContainer.querySelector('dialog')?.close();
         this.modalContainer.replaceChildren();
         this.modalContainer.hidden = true;
@@ -1493,6 +1499,8 @@ class ClientApp {
         this.processEvent(modal, 'modal');
         const html = `<dialog${this.buildAttrs(modal, 'modal')}>${content}</dialog>`;
         this.closeModal();
+        const controller = new AbortController();
+        this.modalAbort = controller;
         this.render(this.modalContainer, html);
         this.modalContainer.hidden = false;
         const dialog = this.modalContainer.querySelector('dialog')!;
@@ -1504,6 +1512,15 @@ class ClientApp {
         dialog.addEventListener('cancel', (event) => {
             if (block) event.preventDefault();
         });
+        if (block) {
+            // Chrome lets a page cancel Escape only after recent user activation: stop the key itself.
+            // An open dropdown inside still closes on Escape.
+            document.addEventListener('keydown', (event) => {
+                if (event.key === 'Escape' && !event.isComposing && !dialog.querySelector(':popover-open')) {
+                    event.preventDefault();
+                }
+            }, { capture: true, signal: controller.signal });
+        }
         const outside = (e: MouseEvent) => {
             const rect = dialog.getBoundingClientRect();
             return e.target === dialog && (e.clientX < rect.left || e.clientX > rect.right ||
@@ -1518,6 +1535,9 @@ class ClientApp {
             if (dialog.parentElement === this.modalContainer) this.closeModal();
         });
         dialog.showModal();
+        // The rest of the page is now inert and under the backdrop: show toasts inside the dialog
+        this.toastContainer.before(this.toastAnchor);
+        dialog.append(this.toastContainer);
     }
 
     toast(content: string, options: ToastOptions = {}): void {
@@ -1547,7 +1567,8 @@ class ClientApp {
 
     /** Escape text for safe insertion into HTML (content and attribute values) */
     escapeHtml(value: string): string {
-        return value
+        // String(): untyped data (JSON, any) may pass numbers
+        return String(value)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')

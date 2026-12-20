@@ -36,6 +36,7 @@ test('leaf text, attributes, code and form values are escaped once', () => {
     assert.equal(app.card(app.text(raw)), '<div class="card"><p>' + escaped + '</p></div>');
     assert.ok(app.div('', { title: raw }).includes('title="' + escaped + '"'));
     assert.match(app.button('OK', { 'aria-pressed': false }), /aria-pressed="false"/);
+    assert.equal(app.text(42), '<p>42</p>');
     assert.throws(() => app.div('', { attrs: { 'bad key': 'x' } }), TypeError);
     assert.throws(() => app.div('', { attrs: { onload: 'x' } }), TypeError);
     assert.throws(() => app.button('A', { 'data-kit-bind': '1' }), TypeError);
