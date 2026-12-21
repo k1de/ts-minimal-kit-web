@@ -832,7 +832,6 @@ html.sticky-menus body:has(.nav:not([hidden])) .toast-container {
 .table {
     max-width: 100%;
     border-collapse: collapse;
-    background: var(--bg);
 }
 
 .table th,
@@ -980,7 +979,7 @@ body:has(.modal[open]) { overflow: hidden; }
 .table-striped tbody tr:nth-child(even) {
     background: var(--stripe);
 }
-.table-striped tbody tr:hover {
+.table-striped tbody tr:nth-child(even):hover {
     background: var(--stripe-hover);
 }
 

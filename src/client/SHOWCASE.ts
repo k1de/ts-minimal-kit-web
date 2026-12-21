@@ -1,7 +1,7 @@
 // SHOWCASE.ts - Interactive component examples
 
 import { ClientApp } from './static/client.js';
-import type { AccordionItem, FlexDirection, NavItemType, Spacing, TextInputElement, ToastType } from './static/client.js';
+import type { AccordionItem, ButtonType, FlexDirection, NavItemType, Spacing, TextInputElement, ToastType } from './static/client.js';
 import { createSound } from './static/sound.js';
 
 class ShowcaseApp extends ClientApp {
@@ -511,29 +511,47 @@ this.flex(actions, { gap: 's', className: 'justify-center' })`;
     private showTables(): void {
         this.intro('Tables', 'Data display');
 
-        this.section('Basic Table', this.table([
-            ['1', 'John Doe', this.badge('Active', { type: 'success' })],
-            ['2', 'Jane Smith', this.badge('Pending', { type: 'warning' })],
-            ['3', 'Bob Johnson', this.badge('Inactive', { type: 'danger' })],
-        ], { headers: ['ID', 'Name', 'Status'] }));
+        const status = (text: string, type: ButtonType) => this.badge(text, { type, style: { whiteSpace: 'nowrap' } });
+        const users = this.table([
+            ['1', 'Charlie Chaplin', status('Active', 'success')],
+            ['2', 'Marilyn Monroe', status('Pending', 'warning')],
+            ['3', 'Jim Carrey', status('Active', 'success')],
+            ['4', 'John Wick', status('Inactive', 'danger')],
+        ], { headers: ['ID', 'Name', 'Status'], className: 'w-full' });
 
-        this.section('Feature List (Compact)', this.table([
+        const topics = this.table([
+            'Introduction to TypeScript',
+            'Setting up your environment',
+            'Basic types and interfaces',
+            'Working with components',
+            'Advanced patterns',
+        ], { className: 'w-full' });
+
+        this.append(this.card(this.grid([
+            this.stack(this.heading('Basic Table') + users),
+            this.stack(this.heading('Simple List') + topics),
+        ], { columns: 2 })));
+
+        const visits = this.table([
+            ['Mon', '124', '318'],
+            ['Tue', '156', '402'],
+            ['Wed', '138', '351'],
+            ['Thu', '172', '466'],
+            ['Fri', '149', '392'],
+        ], { headers: ['Day', 'Visits', 'Views'], className: ['table-striped', 'table-compact', 'w-full'] });
+
+        const features = this.table([
             ['Zero dependencies', '✓'],
             ['TypeScript', '✓'],
             ['Dark mode', '✓'],
             ['Responsive', '✓'],
-        ], { headers: ['Feature', 'Status'], className: 'table-compact' }));
+            ['Offline demo', '✓'],
+        ], { headers: ['Feature', 'Status'], className: ['table-compact', 'w-full'] });
 
-        this.section('Simple List',
-            this.text('Table without headers, single column') +
-            this.table([
-                'Introduction to TypeScript',
-                'Setting up your environment',
-                'Basic types and interfaces',
-                'Working with components',
-                'Advanced patterns',
-            ])
-        );
+        this.section('Compact Tables', this.grid([
+            this.stack(this.heading('Striped Table', 3) + visits, 's'),
+            this.stack(this.heading('Feature List', 3) + features, 's'),
+        ], { columns: 2 }));
     }
 
     private showAlerts(): void {
