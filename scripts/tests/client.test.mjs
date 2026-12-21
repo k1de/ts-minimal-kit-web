@@ -22,18 +22,23 @@ test('utility names match CSS and TypeScript autocomplete', () => {
     }
 });
 
-test('leaf text, attributes, code and form values are escaped once', () => {
+test('content is HTML, attributes and field values are escaped once', () => {
     const raw = 'A & "B" <b>text</b>';
     const escaped = app.escapeHtml(raw);
     for (const html of [
-        app.text(raw), app.br(raw), app.heading(raw), app.code(raw), app.alert(raw), app.button(raw),
-        app.textarea({ value: raw }), app.select({ options: [{ text: raw, value: raw }] }),
-        app.checkbox({ label: raw, id: raw }), app.table([[app.text(raw)]], { id: raw, headers: [raw] }),
+        app.text(raw), app.heading(raw), app.code(raw), app.alert(raw), app.button(raw), app.badge(raw),
+        app.select({ options: [{ text: raw, value: 'a' }] }), app.checkbox({ label: raw }), app.table([], { headers: [raw] }),
+    ]) {
+        assert.ok(html.includes(raw), html);
+    }
+    for (const html of [
+        app.br(raw), app.textarea({ value: raw }), app.input({ value: raw }), app.div('', { title: raw }),
+        app.select({ options: [{ text: 'a', value: raw }] }), app.checkbox({ label: 'a', id: raw }), app.table([], { id: raw }),
     ]) {
         assert.ok(html.includes(escaped), html);
         assert.ok(!html.includes(raw), html);
     }
-    assert.equal(app.card(app.text(raw)), '<div class="card"><p>' + escaped + '</p></div>');
+    assert.equal(app.card(app.text(raw)), '<div class="card"><p>' + raw + '</p></div>');
     assert.ok(app.div('', { title: raw }).includes('title="' + escaped + '"'));
     assert.match(app.button('OK', { 'aria-pressed': false }), /aria-pressed="false"/);
     assert.equal(app.text(42), '<p>42</p>');

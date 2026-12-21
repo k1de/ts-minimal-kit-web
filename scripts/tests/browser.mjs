@@ -206,6 +206,15 @@ function check() {
     assert(large.ariaPressed === 'false' && source.textContent.includes('gap: 11.5, padding: 14.5'), 'Custom gap');
     assert(getComputedStyle(get('preview-card')).rowGap === '11.5px', 'Gap preview');
 
+    let hits = 0;
+    const count = () => hits++;
+    app.nav({ items: [{ text: app.checkbox({ label: 'Auto', id: 'auto', onchange: count }) }] });
+    app.toast(app.button('Retry', { id: 'retry', onclick: count }), { duration: 0 });
+    get('auto-input').click();
+    get('retry').click();
+    assert(hits === 2, 'Markup in a menu item or toast lost its handlers');
+    get('retry').closest('.toast').remove();
+
     app.toggleSidebar(true);
     for (const rule of get('styles.css').sheet.cssRules) {
         if (rule.media?.mediaText === 'print') rule.media.mediaText = 'all';

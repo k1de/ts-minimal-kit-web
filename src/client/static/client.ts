@@ -694,7 +694,7 @@ class ClientApp {
         if (active) item['aria-current'] = 'page';
         const typeClass = type === 'default' ? mainClass : `${mainClass} ${mainClass}-${type}`;
         const attrs = this.buildAttrs(item, active ? `${typeClass} active` : typeClass);
-        return `<li><a${attrs}>${this.escapeHtml(text)}</a></li>`;
+        return `<li><a${attrs}>${text}</a></li>`;
     }
 
     /** Normalize options className and style to string */
@@ -889,7 +889,7 @@ class ClientApp {
                 const title = String(section.title ?? '');
                 return `
                 <div${sectionAttrs}>
-                    ${title ? `<div class="sidebar-title">${this.escapeHtml(title)}</div>` : ''}
+                    ${title ? `<div class="sidebar-title">${title}</div>` : ''}
                     <ul class="sidebar-menu">${items}</ul>
                 </div>
             `;
@@ -981,7 +981,7 @@ class ClientApp {
         document.title = title;
     }
 
-    /** Convert line breaks to <br> tags */
+    /** Escape plain text and convert its line breaks to <br> tags */
     br(text: string): string {
         return this.escapeHtml(text).replace(/\r?\n/g, '<br>');
     }
@@ -1004,7 +1004,7 @@ class ClientApp {
         this.processEvent(normalizedOptions, 'link');
         if (normalizedOptions.target === '_blank') normalizedOptions.rel = 'noopener ' + (normalizedOptions.rel || '');
         const attrs = this.buildAttrs(normalizedOptions);
-        return `<a${attrs}>${this.escapeHtml(text)}</a>`;
+        return `<a${attrs}>${text}</a>`;
     }
 
     /** Create an ordered list */
@@ -1037,12 +1037,11 @@ class ClientApp {
     // TYPOGRAPHY
     // ========================================
 
-    /** Code is always text. */
+    /** Create inline or block code */
     code(content: string, options: CodeOptions = {}): string {
         const { language, block = false, ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions(baseOptions);
 
-        content = this.escapeHtml(content);
         if (block) {
             // Block code with <pre><code>
             const codeClass = language ? `language-${language}` : undefined;
@@ -1062,7 +1061,7 @@ class ClientApp {
         this.processEvent(normalizedOptions, 'heading');
         const attrs = this.buildAttrs(normalizedOptions);
         if (!Number.isInteger(level) || level < 1 || level > 6) throw new RangeError('Invalid heading level');
-        return `<h${level}${attrs}>${this.escapeHtml(text)}</h${level}>`;
+        return `<h${level}${attrs}>${text}</h${level}>`;
     }
 
     /** Create a separator (horizontal rule) */
@@ -1090,12 +1089,12 @@ class ClientApp {
         return `<div${attrs}></div>`;
     }
 
-    /** Render plain text. Use div or span to compose trusted markup. */
+    /** Create a paragraph */
     text(content: string, options?: BaseOptions): string {
         const normalizedOptions = this.normalizeOptions(options);
         this.processEvent(normalizedOptions, 'text');
         const attrs = this.buildAttrs(normalizedOptions);
-        return `<p${attrs}>${this.escapeHtml(content)}</p>`;
+        return `<p${attrs}>${content}</p>`;
     }
 
     // ========================================
@@ -1120,7 +1119,7 @@ class ClientApp {
                 const contentAttrs = this.buildAttrs(this.normalizeLayout(item.contentOptions ?? {}), 'accordion-content');
                 return `
                     <details${detailsAttrs}>
-                        <summary${titleAttrs}>${this.escapeHtml(item.title)}</summary>
+                        <summary${titleAttrs}>${item.title}</summary>
                         <div${contentAttrs}>${item.content}</div>
                     </details>
                 `;
@@ -1224,7 +1223,7 @@ class ClientApp {
             }).join('')}</colgroup>`
             : '';
 
-        const headerRow = headers ? headers.map((h) => `<th scope="col">${this.escapeHtml(h)}</th>`).join('') : '';
+        const headerRow = headers ? headers.map((h) => `<th scope="col">${h}</th>`).join('') : '';
         const bodyRows = normalizedRows
             .map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`)
             .join('');
@@ -1265,7 +1264,7 @@ class ClientApp {
                 ...button, id: `${id}-tab-${i}`, type: 'button', role: 'tab', tabindex: active ? 0 : -1,
                 'aria-controls': `${id}-panel-${i}`, 'aria-selected': active,
             }, active ? 'tab active' : 'tab');
-            return `<button${attrs}>${this.escapeHtml(item.label)}</button>`;
+            return `<button${attrs}>${item.label}</button>`;
         });
         const panels = items.map((item, i) => {
             const attrs = this.buildAttrs({
@@ -1334,7 +1333,7 @@ class ClientApp {
         const attrs = this.buildAttrs(control, tag);
         const element = tag === 'input' ? `<input${attrs}>` : `<${tag}${attrs}>${content}</${tag}>`;
         if (!label && !hint && gap === undefined && padding === undefined) return element;
-        const title = label ? `<label class="label" for="${this.escapeHtml(id)}">${this.escapeHtml(label)}</label>` : '';
+        const title = label ? `<label class="label" for="${this.escapeHtml(id)}">${label}</label>` : '';
         const note = hint ? this.text(hint, { className: 'sublabel', id: hintId }) : '';
         return this.stack(title + note + element, { className: 'field', gap: gap === undefined ? 's' : gap, padding });
     }
@@ -1347,7 +1346,7 @@ class ClientApp {
         const input = { id, type: 'checkbox', name, value, disabled, checked, required, onchange };
         this.processEvent(input, 'checkbox', 'change');
         return `<div${this.buildAttrs(container, 'checkbox')}><input${this.buildAttrs(input)}>
-            <label for="${this.escapeHtml(id)}">${this.escapeHtml(label)}</label></div>`;
+            <label for="${this.escapeHtml(id)}">${label}</label></div>`;
     }
 
     input(options: InputOptions = {}): string {
@@ -1362,7 +1361,7 @@ class ClientApp {
             const input = { id, type: 'radio', name, value, checked: selected === value, disabled, required, onchange };
             this.processEvent(input, 'radio', 'change');
             return `<div class="radio"><input${this.buildAttrs(input)}>
-                <label for="${this.escapeHtml(id)}">${this.escapeHtml(text)}</label></div>`;
+                <label for="${this.escapeHtml(id)}">${text}</label></div>`;
         });
         return `<div${this.buildAttrs(group, 'radio-group')}>${radios.join('')}</div>`;
     }
@@ -1371,7 +1370,7 @@ class ClientApp {
         const { options: items, selected, ...base } = options;
         const content = items.map(({ value, text }) => {
             const attrs = this.buildAttrs({ value, selected: value === selected });
-            return `<option${attrs}>${this.escapeHtml(text)}</option>`;
+            return `<option${attrs}>${text}</option>`;
         });
         return this.field(base, 'select', content.join(''));
     }
@@ -1392,7 +1391,7 @@ class ClientApp {
         this.processEvent(normalizedOptions, 'badge');
         const mainClass = type === 'default' ? 'badge' : `badge badge-${type}`;
         const attrs = this.buildAttrs(normalizedOptions, mainClass);
-        return `<span${attrs}>${this.escapeHtml(text)}</span>`;
+        return `<span${attrs}>${text}</span>`;
     }
 
     /** Create a button */
@@ -1402,7 +1401,7 @@ class ClientApp {
         this.processEvent(normalizedOptions, 'btn');
         const mainClass = type === 'default' ? 'btn' : `btn btn-${type}`;
         const attrs = this.buildAttrs(normalizedOptions, mainClass);
-        return `<button type="button"${attrs}>${this.escapeHtml(text)}</button>`;
+        return `<button type="button"${attrs}>${text}</button>`;
     }
 
     /** Native popovers stay above clipping containers. */
@@ -1419,7 +1418,7 @@ class ClientApp {
         const actions = items.map(({ text, ...item }, i) => {
             const action = this.normalizeOptions({ id: `${menuId}-item-${i}`, ...item });
             this.processEvent(action, 'action');
-            return `<button type="button"${this.buildAttrs(action, 'dropdown-item')}>${this.escapeHtml(text)}</button>`;
+            return `<button type="button"${this.buildAttrs(action, 'dropdown-item')}>${text}</button>`;
         });
         return `<div${this.buildAttrs(container, 'dropdown')}>${button}
             <div${this.buildAttrs(menu, 'dropdown-menu')} popover>${actions.join('')}</div></div>`;
@@ -1508,7 +1507,7 @@ class ClientApp {
         this.processEvent(normalizedOptions, 'alert');
         const mainClass = `alert alert-${type}`;
         const attrs = this.buildAttrs(normalizedOptions, mainClass);
-        return `<div${attrs}>${this.escapeHtml(content)}</div>`;
+        return `<div${attrs}>${content}</div>`;
     }
 
     closeModal(): void {
@@ -1611,7 +1610,8 @@ class ClientApp {
         close.className = 'toast-close';
         close.setAttribute('aria-label', 'Dismiss');
         close.textContent = '×';
-        toast.append(String(content), close);
+        this.render(toast, content);
+        toast.append(close);
         this.toastContainer.append(toast);
         let timer: number | undefined;
         const dismiss = () => {

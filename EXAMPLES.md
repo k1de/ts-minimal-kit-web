@@ -99,20 +99,28 @@ On screens up to 768px wide, `flex-1` children in a wrapping row take a full lin
 
 ## Text and HTML
 
--   Pass plain strings to `text`, `heading`, `link`, `button`, `badge`, `alert`, `toast`, `code`, `br`, labels, menu items, titles, table headers, input values and attributes. They escape or insert text directly.
--   Compose trusted HTML in `div`, `span`, containers, list items, table cells, tab and accordion content, `brand`, `modal`, `overlay` and DOM insertion helpers. For external data use `text`, `updateText` or `escapeHtml` once at the HTML boundary.
+One rule for the whole kit:
+
+1. Any content is HTML.
+2. Escape external data yourself with `escapeHtml()`. `br()` escapes too and keeps line breaks.
+3. Attributes and field values are escaped automatically.
+
+-   Content covers `text`, `heading`, `link`, `button`, `badge`, `alert`, `toast`, `code`, labels, menu items, titles, select options, table headers and cells, containers and DOM insertion helpers. Handlers inside are bound on insertion. `updateText` inserts plain text.
+-   Field values are the `value` of inputs and textareas.
 -   Keep option objects, attribute names, CSS and templates under application control. Use `attrs` for extra attributes. Inline event attributes and unsupported URL schemes throw. Links allow relative URLs, HTTP(S), mail and phone links. Images allow relative URLs, HTTP(S), blobs and supported base64 raster data.
 
 ```typescript
-this.text(user.name, { title: user.name, 'data-user': user.id });
+this.text(this.escapeHtml(user.name), { title: user.name, 'data-user': user.id });
 this.div(this.heading('Bio') + this.span(this.br(user.bio)), { gap: 's' });
 this.ul(names.map(name => this.escapeHtml(name)), { gap: 4 });
+this.heading(`Errors ${this.badge('3', { type: 'danger' })}`);
+this.toast(this.escapeHtml(service.name) + ' ' + this.button('Retry', { onclick: () => this.retry() }));
 this.ol(['First', 'Second']);
 this.link('Details', { href: '#details' });
 this.link('Docs', { href: 'https://example.com', target: '_blank' });
 this.image('photo.jpg', { alt: 'Mountains', style: { width: 300, borderRadius: 8 } });
 this.code('const n = 1;');
-this.code(source, { block: true, language: 'typescript' });
+this.code(this.escapeHtml(source), { block: true, language: 'typescript' });
 ```
 
 ## Navigation & DOM
@@ -237,7 +245,7 @@ type User = { name: string };
 const result = await this.apiResult<{ users?: User[]; error?: string }>('/api/users', {
     params: { page: 1, active: false },
 });
-if (!result.ok) this.toast(result.data?.error || String(result.status), { type: 'danger' });
+if (!result.ok) this.toast(this.escapeHtml(result.data?.error || String(result.status)), { type: 'danger' });
 
 const user = await this.apiGet<User>('/api/users/1');
 await this.apiPost('/api/users', { data: { name: 'John' } });

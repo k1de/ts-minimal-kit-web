@@ -39,8 +39,8 @@ new App();
 
 ## Content and Events
 
--   Pass plain text to `text`, `heading`, `button`, `link`, `code`, `alert`, `toast`, labels, menu items, field values and attributes. They handle escaping.
--   Containers, `brand`, list items, table cells, tab and accordion content and HTML insertion methods accept trusted markup. Use `this.text(value)` or `this.escapeHtml(value)` for external content at that boundary. Keep templates, styles and attribute names application-controlled.
+-   Any content is HTML. Escape external data yourself with `this.escapeHtml(value)`, or `this.br(value)` to keep line breaks. Attributes and field values (`value` of inputs and textareas) are escaped automatically.
+-   Content covers `text`, `heading`, `button`, `link`, `code`, `alert`, `toast`, labels, menu items, titles, table cells and containers. Use `updateText` for live plain values. Keep templates, styles and attribute names application-controlled.
 -   Build and insert interactive markup synchronously after loading data. The kit binds handlers during insertion. For direct `innerHTML` assignments call `this.bind(parent)` immediately.
 -   Use a stable unique `id` for elements you update. Use `updateText` for plain text and `updateHtml` for composed markup. Rebuild menus only when necessary. Use `href` for navigation and `onclick` for actions.
 -   Give fields a `label`, use `hint` for help and give icon buttons an `aria-label`. For `modal(content, { block: true })` include an explicit close action.
@@ -54,7 +54,7 @@ const result = await this.apiResult<{ users?: string[]; error?: string }>('/api/
 if (!target?.isConnected) return;
 
 if (!result?.ok || !Array.isArray(result.data?.users)) {
-    this.updateHtml('content', this.alert(result?.data?.error || 'Request failed', { type: 'danger' }));
+    this.updateHtml('content', this.alert(this.escapeHtml(result?.data?.error || 'Request failed'), { type: 'danger' }));
     return;
 }
 this.updateText('content', String(result.data.users.length));
