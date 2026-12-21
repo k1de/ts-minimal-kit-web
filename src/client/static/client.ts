@@ -681,7 +681,7 @@ class ClientApp {
             }
             const text = String(value);
             if (name === 'href' || name === 'src') this.checkUrl(text, name === 'src');
-            result += ` ${key}="${this.escapeHtml(text)}"`;
+            result += ` ${key}="${this.escape(text)}"`;
         }
         return result;
     }
@@ -983,7 +983,7 @@ class ClientApp {
 
     /** Escape plain text and convert its line breaks to <br> tags */
     br(text: string): string {
-        return this.escapeHtml(text).replace(/\r?\n/g, '<br>');
+        return this.escape(text).replace(/\r?\n/g, '<br>');
     }
 
     // ========================================
@@ -1219,7 +1219,7 @@ class ClientApp {
             ? `<colgroup>${styles.map((s) => {
                 if (!s) return '<col>';
                 const style = this.normalizeStyle(s);
-                return style ? `<col style="${this.escapeHtml(style)}">` : '<col>';
+                return style ? `<col style="${this.escape(style)}">` : '<col>';
             }).join('')}</colgroup>`
             : '';
 
@@ -1233,11 +1233,11 @@ class ClientApp {
         const tableAttrs = this.buildAttrs(normalizedOptions, 'table');
 
         return `
-            <div id="${this.escapeHtml(wrapperId)}" class="table-wrapper">
+            <div id="${this.escape(wrapperId)}" class="table-wrapper">
                 <table${tableAttrs}>
                     ${colgroup}
                     ${headers ? `<thead><tr>${headerRow}</tr></thead>` : ''}
-                    <tbody id="${this.escapeHtml(tableId)}-body">${bodyRows}</tbody>
+                    <tbody id="${this.escape(tableId)}-body">${bodyRows}</tbody>
                 </table>
             </div>
         `;
@@ -1333,7 +1333,7 @@ class ClientApp {
         const attrs = this.buildAttrs(control, tag);
         const element = tag === 'input' ? `<input${attrs}>` : `<${tag}${attrs}>${content}</${tag}>`;
         if (!label && !hint && gap === undefined && padding === undefined) return element;
-        const title = label ? `<label class="label" for="${this.escapeHtml(id)}">${label}</label>` : '';
+        const title = label ? `<label class="label" for="${this.escape(id)}">${label}</label>` : '';
         const note = hint ? this.text(hint, { className: 'sublabel', id: hintId }) : '';
         return this.stack(title + note + element, { className: 'field', gap: gap === undefined ? 's' : gap, padding });
     }
@@ -1346,7 +1346,7 @@ class ClientApp {
         const input = { id, type: 'checkbox', name, value, disabled, checked, required, onchange };
         this.processEvent(input, 'checkbox', 'change');
         return `<div${this.buildAttrs(container, 'checkbox')}><input${this.buildAttrs(input)}>
-            <label for="${this.escapeHtml(id)}">${label}</label></div>`;
+            <label for="${this.escape(id)}">${label}</label></div>`;
     }
 
     input(options: InputOptions = {}): string {
@@ -1361,7 +1361,7 @@ class ClientApp {
             const input = { id, type: 'radio', name, value, checked: selected === value, disabled, required, onchange };
             this.processEvent(input, 'radio', 'change');
             return `<div class="radio"><input${this.buildAttrs(input)}>
-                <label for="${this.escapeHtml(id)}">${text}</label></div>`;
+                <label for="${this.escape(id)}">${text}</label></div>`;
         });
         return `<div${this.buildAttrs(group, 'radio-group')}>${radios.join('')}</div>`;
     }
@@ -1377,7 +1377,7 @@ class ClientApp {
 
     textarea(options: TextareaOptions = {}): string {
         const { value = '', ...base } = options;
-        return this.field(base, 'textarea', this.escapeHtml(value));
+        return this.field(base, 'textarea', this.escape(value));
     }
 
     // ========================================
@@ -1633,7 +1633,7 @@ class ClientApp {
     }
 
     /** Escape text for safe insertion into HTML (content and attribute values) */
-    escapeHtml(value: string): string {
+    escape(value: string): string {
         // String(): untyped data (JSON, any) may pass numbers
         return String(value)
             .replace(/&/g, '&amp;')

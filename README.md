@@ -9,7 +9,7 @@ Minimal TypeScript web kit: zero dependencies, full-stack ready, strict typing.
 1. **Minimalism** — No dependencies. No frameworks. No bloat.
 2. **Simplicity** — Functions return HTML strings. Combine them. Ship it.
 3. **Just JavaScript** — If you know JS, you can handle many tasks here.
-4. **Content is HTML** — Escape external data yourself with `escapeHtml()`. Attributes and field values are escaped automatically.
+4. **Content is HTML** — Escape external data yourself with `escape()`. Attributes and field values are escaped automatically.
 
 [Component examples](./EXAMPLES.md) · [SHOWCASE](./src/client/SHOWCASE.ts) · [Build and run](#quick-start)
 
@@ -19,7 +19,7 @@ Update the client, HTML shell and both stylesheets together. This revision remov
 
 ```typescript
 this.main({ gap: 'l' });
-this.append(this.card(this.heading('Profile') + this.text(this.escapeHtml(name)), { gap: 12, padding: 'm' }));
+this.append(this.card(this.heading('Profile') + this.text(this.escape(name)), { gap: 12, padding: 'm' }));
 ```
 
 -   Set distances on the parent. Numbers are CSS pixels. `0` and `'none'` are equivalent. See [spacing values](./EXAMPLES.md#spacing-values).

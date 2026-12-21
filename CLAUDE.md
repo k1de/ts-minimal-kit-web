@@ -39,7 +39,7 @@ new App();
 
 ## Content and Events
 
--   Any content is HTML. Escape external data yourself with `this.escapeHtml(value)`, or `this.br(value)` to keep line breaks. Attributes and field values (`value` of inputs and textareas) are escaped automatically.
+-   Any content is HTML. Escape external data yourself with `this.escape(value)`, or `this.br(value)` to keep line breaks. Attributes and field values (`value` of inputs and textareas) are escaped automatically.
 -   Content covers `text`, `heading`, `button`, `link`, `code`, `alert`, `toast`, labels, menu items, titles, table cells and containers. Use `updateText` for live plain values. Keep templates, styles and attribute names application-controlled.
 -   Build and insert interactive markup synchronously after loading data. The kit binds handlers during insertion. For direct `innerHTML` assignments call `this.bind(parent)` immediately.
 -   Use a stable unique `id` for elements you update. Use `updateText` for plain text and `updateHtml` for composed markup. Rebuild menus only when necessary. Use `href` for navigation and `onclick` for actions.
@@ -54,7 +54,7 @@ const result = await this.apiResult<{ users?: string[]; error?: string }>('/api/
 if (!target?.isConnected) return;
 
 if (!result?.ok || !Array.isArray(result.data?.users)) {
-    this.updateHtml('content', this.alert(this.escapeHtml(result?.data?.error || 'Request failed'), { type: 'danger' }));
+    this.updateHtml('content', this.alert(this.escape(result?.data?.error || 'Request failed'), { type: 'danger' }));
     return;
 }
 this.updateText('content', String(result.data.users.length));

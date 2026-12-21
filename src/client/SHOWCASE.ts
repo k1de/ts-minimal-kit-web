@@ -307,7 +307,7 @@ console.log(message);`;
             this.button('Preview', { onclick: () => this.go('#cards') }),
         ], { gap: 'm' }));
 
-        const notification = (badge: string, message: string) => this.flex([badge, this.escapeHtml(message)], {
+        const notification = (badge: string, message: string) => this.flex([badge, this.escape(message)], {
             padding: 's',
             className: 'text-right',
             style: { background: 'var(--bg-secondary)', borderRadius: 'var(--radius)' },

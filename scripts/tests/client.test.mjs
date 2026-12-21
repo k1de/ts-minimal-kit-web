@@ -24,7 +24,7 @@ test('utility names match CSS and TypeScript autocomplete', () => {
 
 test('content is HTML, attributes and field values are escaped once', () => {
     const raw = 'A & "B" <b>text</b>';
-    const escaped = app.escapeHtml(raw);
+    const escaped = app.escape(raw);
     for (const html of [
         app.text(raw), app.heading(raw), app.code(raw), app.alert(raw), app.button(raw), app.badge(raw),
         app.select({ options: [{ text: raw, value: 'a' }] }), app.checkbox({ label: raw }), app.table([], { headers: [raw] }),
