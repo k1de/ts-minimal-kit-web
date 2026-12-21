@@ -128,6 +128,7 @@ this.sidebar({
 });
 this.toggleNav();          // Toggle, or pass true / false
 this.toggleSidebar(false);
+this.toggleStickyMenus(true); // Menus stay in view while the page scrolls
 this.updateText('nav-brand', 'New name');
 
 this.go('#help');

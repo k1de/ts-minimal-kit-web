@@ -18,6 +18,9 @@ function check() {
     ));
     assert(get('box').scrollWidth <= get('box').clientWidth, 'Long text clipped');
     assert(!get('token').parentElement.offsetHeight, 'Hidden field occupies space');
+    const name = get('name');
+    name.focus();
+    assert(!name.getAnimations().some(a => a.transitionProperty?.startsWith('outline')), 'Field outline flashes on focus');
     app.toggle('name', false);
     assert(!get('name').parentElement.offsetHeight, 'Hidden label occupies space');
 
@@ -166,10 +169,28 @@ function check() {
     assert(narrow.offsetWidth === 140 && narrow.offsetHeight === 70, 'Canvas overflow or distortion');
     assert(narrow.width === 200 && narrow.height === 100, 'Canvas resolution changed');
 
+    app.html(app.flex([
+        app.badge('1', { id: 'digit' }), app.badge('Active', { id: 'status' }),
+        app.div('', { style: { height: 80 } }),
+    ]));
+    const digit = get('digit');
+    const status = get('status');
+    assert(digit.offsetWidth === digit.offsetHeight && digit.offsetHeight > 0, 'Single-digit badge stretched');
+    assert(status.offsetWidth > digit.offsetWidth && status.offsetHeight === digit.offsetHeight, 'Badge label clipped');
+
+    const section = document.querySelector('.sidebar-section');
+    const start = el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft);
+    assert(start(section.querySelector('.sidebar-title')) === start(section.querySelector('.sidebar-item')), 'Sidebar alignment');
+
+    app.onHashChange('utilities');
+    const css = get('utils-css-content').querySelector('code.language-css');
+    assert(css?.textContent === get('utils.css').textContent, 'Utility source lost markup');
+
     app.onHashChange('layouts');
     document.documentElement.style.fontSize = '32px';
     const large = document.querySelector('[data-gap="l"]');
     const gap = get('gap');
+    const source = get('source').querySelector('code');
     large.click();
     assert(gap.valueAsNumber === parseFloat(getComputedStyle(get('preview-card')).rowGap), 'Gap slider');
     assert(gap.getAttribute('aria-valuetext') === '48 px' && gap.labels[0].textContent === 'Gap · 48 px', 'Gap label');
@@ -180,9 +201,9 @@ function check() {
         assert(document.activeElement === input, 'Slider lost focus');
     };
     slide(get('padding'), 14.5);
-    assert(large.ariaPressed === 'true' && get('source').textContent.includes("gap: 'l', padding: 14.5"), 'Keep preset');
+    assert(large.ariaPressed === 'true' && source.textContent.includes("gap: 'l', padding: 14.5"), 'Keep preset');
     slide(gap, 11.5);
-    assert(large.ariaPressed === 'false' && get('source').textContent.includes('gap: 11.5, padding: 14.5'), 'Custom gap');
+    assert(large.ariaPressed === 'false' && source.textContent.includes('gap: 11.5, padding: 14.5'), 'Custom gap');
     assert(getComputedStyle(get('preview-card')).rowGap === '11.5px', 'Gap preview');
 
     app.toggleSidebar(true);

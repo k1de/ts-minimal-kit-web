@@ -27,6 +27,7 @@ class ShowcaseApp extends ClientApp {
     };
 
     override start(): void {
+        this.toggleStickyMenus(true);
         this.main({ gap: 'l' });
         const className = ['aspect-square', 'w-full', 'p-0'];
         this.overlay(
@@ -122,7 +123,7 @@ class ShowcaseApp extends ClientApp {
         const { items, sections } = this.buildMenus(page);
         this.nav({
             items, gap: 4, padding: 's',
-            brand: this.link('ts-minimal-kit-web', { href: '#home', style: { color: 'inherit', textDecoration: 'none' } }),
+            brand: this.link('ts-minimal-kit-web', { href: '#home' }),
         });
         this.sidebar({ sections, brand: 'SHOWCASE', gap: 's', className: 'sidebar-compact' });
     }
@@ -152,11 +153,9 @@ class ShowcaseApp extends ClientApp {
     }
 
     private showTypography(): void {
-        this.intro('Typography', 'Text elements and formatting');
+        this.intro('Typography', 'The page title uses Heading 1.');
 
         this.section('Headings',
-            this.separator(0) +
-            this.div('Heading 1', { className: 'font-bold', style: { fontSize: '2rem' } }) +
             this.heading('Heading 2', 2) +
             this.heading('Heading 3', 3)
         );
@@ -393,8 +392,8 @@ await this.apiPost('/api/users', { data: { name: 'John' } });`;
             ['Bob Wilson', 'bob@example.com', 'User'],
         ];
         this.section('Table with Utilities',
-            this.table(rows, { headers: ['Name', 'Email', 'Role'], className: ['table-striped', 'table-compact'] }) +
-            this.code("className: ['table-striped', 'table-compact']", { block: true })
+            this.table(rows, { headers: ['Name', 'Email', 'Role'], className: ['table-striped', 'table-compact', 'w-full'] }) +
+            this.code("className: ['table-striped', 'table-compact', 'w-full']", { block: true })
         );
 
         this.section('Position Utilities',
@@ -424,7 +423,7 @@ await this.apiPost('/api/users', { data: { name: 'John' } });`;
     }
 
     private async loadUtilityStyles(): Promise<void> {
-        const source = this.get('utils-css-content')!;
+        const source = document.querySelector('#utils-css-content code')!;
         const spinner = this.get('utils-css-spinner')!;
         try {
             const embedded = this.get('utils.css');
@@ -733,7 +732,7 @@ this.flex(actions, { gap: 's', className: 'justify-center' })`;
             const padding = Number(this.val('padding'));
             this.updateHtml('preview', this.card(content, { id: 'preview-card', gap, padding }));
             const value = typeof gap === 'string' ? `'${gap}'` : gap;
-            this.updateText('source', `this.card(content, { gap: ${value}, padding: ${padding} });`);
+            document.querySelector('#source code')!.textContent = `this.card(content, { gap: ${value}, padding: ${padding} });`;
         };
 
         const setGap = (size: Spacing) => {

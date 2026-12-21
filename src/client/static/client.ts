@@ -566,6 +566,7 @@ class ClientApp {
     private elementIdCounter = 0;
     private navInitialized = false;
     private sidebarInitialized = false;
+    private navObserver?: ResizeObserver;
 
     // ========================================
     // CONSTRUCTOR & LIFECYCLE
@@ -917,6 +918,24 @@ class ClientApp {
         this.sidebarInitialized = true;
         this.sidebarContainer.hidden = visible !== undefined ? !visible : !this.sidebarContainer.hidden;
         this.updateLayout();
+    }
+
+    /** Toggle sticky menus that stay in view while the page scrolls */
+    toggleStickyMenus(sticky = !this.navObserver): void {
+        if (sticky === Boolean(this.navObserver)) return;
+        const root = document.documentElement;
+        root.classList.toggle('sticky-menus', sticky);
+        if (sticky) {
+            // The sidebar and scroll padding start below the nav: follow its height, 0 while hidden
+            this.navObserver = new ResizeObserver(([entry]) => {
+                root.style.setProperty('--nav-height', entry.borderBoxSize[0].blockSize + 'px');
+            });
+            this.navObserver.observe(this.navContainer, { box: 'border-box' });
+        } else {
+            this.navObserver?.disconnect();
+            this.navObserver = undefined;
+            root.style.removeProperty('--nav-height');
+        }
     }
 
     // ========================================
