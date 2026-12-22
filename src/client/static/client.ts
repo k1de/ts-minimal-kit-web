@@ -1659,25 +1659,17 @@ class ClientApp {
         this.toastContainer.append(toast);
         let timer: number | undefined;
         const dismiss = () => {
-            clearInterval(timer);
+            clearTimeout(timer);
             if (document.activeElement === close) this.toastContainer.closest('dialog')?.focus({ preventScroll: true });
             toast.remove();
         };
         close.onclick = dismiss;
-        if (!(duration > 0 && Number.isFinite(duration))) return;
-
-        // The time stops under the pointer, a line shows how much is left.
-        // Pointer events would get lost when a modal takes the toasts and gives them back.
-        // On touch screens :hover stays after a tap, so it does not count there.
-        let left = duration;
-        let last = performance.now();
-        timer = window.setInterval(() => {
-            const now = performance.now();
-            if (!matchMedia('(hover: hover)').matches || !toast.matches(':hover')) left -= now - last;
-            last = now;
-            toast.style.setProperty('--toast-left', `${left / duration * 100}%`);
-            if (left <= 0) dismiss();
-        }, 100);
+        // It stays under the mouse. A tap leaves :hover behind, so touch screens do not count
+        const expire = () => {
+            if (matchMedia('(hover: hover)').matches && toast.matches(':hover')) timer = window.setTimeout(expire, 500);
+            else dismiss();
+        };
+        if (duration > 0 && Number.isFinite(duration)) timer = window.setTimeout(expire, duration);
     }
 
     // ========================================

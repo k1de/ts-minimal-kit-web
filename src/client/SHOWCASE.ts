@@ -140,7 +140,7 @@ class ShowcaseApp extends ClientApp {
             }) +
             this.card(title + text, { gap: 12, padding: 'm' })
         );
-        this.append(this.text('Created by tish & Claude', { className: 'text-muted', style: { fontSize: 14 } }));
+        this.append(this.text('Created by tish & Claude', { className: 'text-muted', style: { fontSize: 14, lineHeight: 'var(--line)' } }));
     }
 
     // Sample data for the Overview page
@@ -237,11 +237,11 @@ class ShowcaseApp extends ClientApp {
         return this.card(
             this.flex([
                 this.icon(icon, { style: { fontSize: 44, strokeWidth: '1.2', color: `var(--${type})` } }),
-                this.div(label + this.div(value, { className: 'font-semibold', style: { fontSize: 24, lineHeight: 1.25, color: 'var(--text)' } })),
+                this.div(label + this.div(value, { className: 'font-semibold', style: { fontSize: 24, lineHeight: 'var(--line)', color: 'var(--text)' } })),
                 this.div(note, { className: ['ml-auto', 'text-right'] }),
-            ], { gap: 's', className: ['flex-nowrap', 'items-center'], style: { fontSize: 13 } }) +
+            ], { gap: 's', className: ['flex-nowrap', 'items-center'], style: { fontSize: 14, lineHeight: 'var(--line)' } }) +
             chart +
-            this.flex(captions.map(caption => this.span(caption)), { gap: 's', className: 'justify-between', style: { fontSize: 12 } }),
+            this.flex(captions.map(caption => this.span(caption)), { gap: 's', className: 'justify-between', style: { fontSize: 12, lineHeight: 'var(--line)' } }),
             { type, gap: 12 }
         );
     }

@@ -34,7 +34,7 @@ new App();
 
 -   Set `gap` on each parent that needs spacing. It affects direct children only. `main` keeps its settings across `html`, `append` and `clear`. `main()` resets them.
 -   Use `card(title + body, { gap: 'm' })` or `stack([title, body], 8)`. Use `separator(0)` inside a stack. Keep `spacer` for intentional empty blocks.
--   `gap` and `padding` accept `0`, `'none'`, `'s'`, `'m'`, `'l'`, pixel numbers and lengths in px, rem, em or %. Object styles support numeric lengths and unitless properties such as opacity and lineHeight.
+-   `gap` and `padding` accept `0`, `'none'`, `'s'`, `'m'`, `'l'`, pixel numbers and lengths in px, rem, em or %. Object styles support numeric lengths and unitless properties such as opacity and lineHeight. Sizes keep a 2px grid: add `lineHeight: 'var(--line)'` to a `fontSize` of your own.
 -   `type` colors buttons, badges, cards, alerts, toasts, spinners, `progress(value)` and menu items. No type is the same as `'default'`. Buttons, tabs, fields and menu items share one height, `--control`.
 -   Use `className` with a string or an array of utilities. Conditional entries like `busy && 'opacity-50'` are supported. See [utils.css](./public/utils.css).
 

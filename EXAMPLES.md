@@ -77,7 +77,7 @@ this.spacer(12.5); // Extra child. In a stack it also gets a gap on each side.
 
 ### Numeric styles
 
-In style objects, supported lengths take numbers in pixels. Negative margins and offsets are valid. Spacing properties also accept presets. Unitless values, native HTML dimensions and counts retain their units. String styles use raw CSS. Inline styles take precedence over layout options.
+In style objects, supported lengths take numbers in pixels. Negative margins and offsets are valid. Spacing properties also accept presets. Unitless values, native HTML dimensions and counts retain their units. String styles use raw CSS. Inline styles take precedence over layout options. Sizes keep a 2px grid: with a `fontSize` of your own use `lineHeight: 'var(--line)'`.
 
 ```typescript
 this.text('Title', { style: { fontSize: 18, marginBottom: 's', lineHeight: 1.4 } });
@@ -241,7 +241,7 @@ this.modal(
 
 `type` is `primary`, `success`, `warning` or `danger` for buttons, badges, cards, alerts, toasts, spinners, progress bars and menu items. No type is the same as `'default'`. A spinner and a progress bar without a type take the color of the text.
 
-A toast waits while the pointer is over it and shows the time left. The close button appears with it, on touch screens it is always there.
+A toast stays while the mouse is over it. The close button appears with it, on touch screens it is always there.
 
 Dialogs use the first heading as their accessible name unless explicitly labelled. Escape and backdrop clicks dismiss ordinary dialogs. Provide an explicit exit for `block: true`. Dropdowns use native popovers and support arrow keys and Escape. Their spacing applies to the menu.
 

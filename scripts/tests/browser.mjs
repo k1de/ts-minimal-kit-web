@@ -359,30 +359,31 @@ async function checkComponents() {
         close.click();
     }
 
-    // The time stops under the mouse and goes on after it, even if a modal took the toast in between
+    // A toast stays under the mouse, even if a modal takes it, and leaves after it. A tap does not hold it
     const wait = time => new Promise(resolve => setTimeout(resolve, time));
-    app.toast('Text', { duration: 400 });
-    const timed = document.querySelector('.toast');
-    const timeLeft = () => parseFloat(timed.style.getPropertyValue('--toast-left'));
-    await wait(150);
-    let over = true;
-    let mouse = true;
     const { matchMedia } = window;
-    timed.matches = () => over; // A page cannot move the pointer
+    let mouse = true;
     window.matchMedia = () => ({ matches: mouse });
-    const left = timeLeft();
-    assert(left > 0 && left < 100, `The line shows ${left}% of the time`);
+    let over = true;
+    const timed = () => {
+        app.toast('Text', { duration: 100 });
+        const toast = document.querySelector('.toast');
+        toast.matches = () => over; // A page cannot move the pointer
+        return toast;
+    };
+    const held = timed();
     app.modal('Text');
-    await wait(500);
-    assert(timed.isConnected && timeLeft() === left, 'A toast went on under the pointer');
+    await wait(300);
+    assert(held.isConnected, 'A toast left from under the mouse');
     app.closeModal();
     over = false;
-    await wait(150);
-    assert(timeLeft() < left, 'A toast did not go on after the pointer');
-    over = true; // A tap leaves :hover behind
+    await wait(700);
+    assert(!held.isConnected, 'A toast stayed after the mouse');
+    over = true;
     mouse = false;
-    await wait(500);
-    assert(!timed.isConnected, 'A toast stayed after its time');
+    const tapped = timed();
+    await wait(300);
+    assert(!tapped.isConnected, 'A tap held a toast');
     window.matchMedia = matchMedia;
 
     app.toggleSidebar(true);
@@ -429,6 +430,10 @@ async function checkPages() {
                 if (el.matches('button, a, input, select, textarea') && !(el.textContent.trim() || el.ariaLabel || el.title || el.labels?.length)) {
                     report('no accessible name: ' + name(el));
                 }
+                // Even text lines and icons keep blocks on a 2px grid
+                const { fontSize, lineHeight } = view.getComputedStyle(el);
+                const line = parseFloat(el.matches('.icon, .spinner') ? fontSize : lineHeight);
+                if (line % 2 && !el.closest('svg')) report(`${line}px is off the grid: ${name(el)}`);
                 // Content stays inside its card unless something scrolls or it is placed on purpose
                 let box = el.parentElement;
                 while (box !== root && !box.matches('.card') && view.getComputedStyle(box).overflowX === 'visible') box = box.parentElement;
@@ -473,7 +478,7 @@ async function checkPages() {
             }
         }
     }
-    if (problems.size) throw new Error([...problems].join('\n'));
+    if (problems.size) throw new Error([`${problems.size} problems`, ...[...problems].slice(0, 30)].join('\n'));
     return `Browser checks passed: ${views} page views, ${clicks} clicks`;
 }
 
