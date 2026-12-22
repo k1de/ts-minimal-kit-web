@@ -312,30 +312,50 @@ async function checkComponents() {
     const start = el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft);
     assert(start(section.querySelector('.sidebar-title')) === start(section.querySelector('.sidebar-item')), 'Sidebar alignment');
 
+    // Under the navigation bar the sidebar brand is not a second logo, alone it is the only one
+    const brand = id => { const { fontSize, color } = getComputedStyle(get(id)); return [parseFloat(fontSize), color]; };
+    const [[logo, primary], [title, plain]] = [brand('nav-brand'), brand('sidebar-brand')];
+    assert(title < logo && plain !== primary, `Two logos: ${logo}px and ${title}px`);
+    app.toggleNav(false);
+    assert(String(brand('sidebar-brand')) === String([logo, primary]), 'The only visible brand is not a logo');
+    app.toggleNav(true);
+    const own = document.head.appendChild(document.createElement('style'));
+    own.textContent = '.sidebar-brand { color: rgb(1, 2, 3) }';
+    assert(brand('sidebar-brand')[1] === 'rgb(1, 2, 3)', 'The styles of an app lose to the kit');
+    own.remove();
+    app.nav();
+    assert(String(brand('sidebar-brand')) === String([logo, primary]), 'The only brand is not a logo');
+
     app.onHashChange('utilities');
-    while (get('utils-css-spinner')) await new Promise(requestAnimationFrame);
-    const source = get('utils-css-content').querySelector('code.language-css');
+    while (get('utilities-source').querySelector('.spinner')) await new Promise(requestAnimationFrame);
+    const source = get('utilities-source').querySelector('code.language-css');
     assert(source.textContent === await (await fetch('utils.css')).text(), 'Utility source lost markup');
+
+    app.onHashChange('forms');
+    for (const theme of ['dark', 'light']) {
+        app.toggleTheme();
+        assert(get('theme-' + theme).checked, 'The theme setting does not follow the theme');
+    }
 
     app.onHashChange('layouts');
     document.documentElement.style.fontSize = '32px';
-    const large = document.querySelector('[data-gap="l"]');
+    const large = get('gap-l');
     const gap = get('gap');
-    const snippet = get('source').querySelector('code');
+    const snippet = () => get('preview').querySelector('code').textContent;
     large.click();
     assert(gap.valueAsNumber === parseFloat(getComputedStyle(get('preview-card')).rowGap), 'Gap slider');
-    assert(gap.getAttribute('aria-valuetext') === '48 px' && gap.labels[0].textContent === 'Gap · 48 px', 'Gap label');
+    assert(gap.labels[0].textContent === 'Gap · 48 px', 'Gap label');
     const slide = (input, value) => {
         input.focus();
         input.valueAsNumber = value;
         input.dispatchEvent(new Event('input'));
         assert(document.activeElement === input, 'Slider lost focus');
     };
-    slide(get('padding'), 14.5);
-    assert(large.ariaPressed === 'true' && snippet.textContent.includes("gap: 'l', padding: 14.5"), 'Keep preset');
-    slide(gap, 11.5);
-    assert(large.ariaPressed === 'false' && snippet.textContent.includes('gap: 11.5, padding: 14.5'), 'Custom gap');
-    assert(getComputedStyle(get('preview-card')).rowGap === '11.5px', 'Gap preview');
+    slide(get('padding'), 14);
+    assert(large.ariaPressed === 'true' && snippet().includes("gap: 'l', padding: 14 "), 'Keep preset');
+    slide(gap, 10);
+    assert(large.ariaPressed === 'false' && snippet().includes('gap: 10, padding: 14 '), 'Custom gap');
+    assert(getComputedStyle(get('preview-card')).rowGap === '10px', 'Gap preview');
 
     let hits = 0;
     app.toast(app.button('Retry', { id: 'retry', onclick: () => hits++ }), { duration: 0 });

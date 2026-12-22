@@ -270,6 +270,12 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
     padding: var(--space-s) var(--space-m);
 }
 
+/* Under a brand in the navigation bar it is a title of the menu, not a second logo */
+:where([data-layout='nav-sidebar']:has(.nav-brand:not(:empty))) .sidebar-brand {
+    font-size: 1rem;
+    color: var(--text);
+}
+
 .sidebar-section {
     padding-block: var(--space-s);
 }
