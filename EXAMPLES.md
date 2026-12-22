@@ -45,6 +45,7 @@ Blocks have no automatic bottom margins. Set `gap` on the parent. It separates a
 ```typescript
 this.main({ gap: 12, padding: 'l' });
 this.append(this.card(this.heading('Profile') + this.text('Details'), { gap: 6, padding: 14 }));
+this.append(this.card(this.heading('Storage') + this.text('64% used'), { type: 'warning' })); // A gradient of the type color
 this.append(this.stack([this.text('Name'), this.input({ 'aria-label': 'Name' })], 's'));
 
 this.div(content, { gap: '0.75rem', padding: 0 });
@@ -107,7 +108,7 @@ One rule for the whole kit:
 
 -   Content covers `text`, `heading`, `link`, `button`, `badge`, `alert`, `toast`, `code`, labels, menu items, titles, select options, table headers and cells, containers and DOM insertion helpers. Handlers inside are bound on insertion. `updateText` inserts plain text.
 -   Field values are the `value` of inputs and textareas.
--   A badge or a spinner takes its size from the text line around it. For a larger one set `style: { fontSize: 32 }`. Next to an image, a button or a field put them in `flex`.
+-   A badge, an icon or a spinner takes its size from the text line around it. For a larger one set `style: { fontSize: 32 }`. Next to an image, a button or a field put them in `flex`. A badge without a label is a status dot: `badge('', { type: 'success' })`.
 -   Keep option objects, attribute names, CSS and templates under application control. Use `attrs` for extra attributes. Inline event attributes throw. A `javascript:` link loses its `href`, any other address works.
 
 ```typescript
@@ -123,6 +124,30 @@ this.image('photo.jpg', { alt: 'Mountains', style: { width: 300, borderRadius: 8
 this.code('const n = 1;');
 this.code(this.escape(source), { block: true, language: 'typescript' });
 ```
+
+## Icons
+
+```typescript
+import { icons } from './static/icons.js'; // Optional set of outlines
+
+this.button(this.icon(icons.plus) + 'Create', { type: 'primary' });
+this.button(this.icon(icons.edit), { className: ['btn-icon', 'btn-ghost'], 'aria-label': 'Edit' });
+this.nav({ brand: this.icon(icons.box) + 'Reports', items: [{ text: this.icon(icons.home) + 'Home', href: '#home' }] });
+this.div(this.icon(icons.search) + this.input({ type: 'search', 'aria-label': 'Search' }), { className: 'input-icon' });
+```
+
+Any other icon works the same way. Keep yours in a file of your own, `static/icons.ts` comes with the kit.
+
+```typescript
+const logo = '<path d="M4 4h16v16H4z"/>';                          // An outline on a 24 × 24 field
+const heart = '<svg viewBox="0 0 16 16"><path d="..."/></svg>';    // A whole SVG copied from any set
+
+this.icon(logo);
+this.icon(heart, { style: { fontSize: 32, color: 'var(--danger)' } });
+this.image('photo.jpg', { className: ['icon', 'rounded-ellipse'] }); // An image of the same size
+```
+
+An icon takes the color of the text. A whole SVG with colors of its own keeps them. Icons are hidden from screen readers until they get an `aria-label`.
 
 ## Navigation & DOM
 
@@ -202,6 +227,8 @@ this.dropdown('Actions', [
     { text: 'Delete', disabled: true },
 ], { gap: 4, padding: 6 });
 this.spinner({ 'aria-label': 'Loading', role: 'status' });
+this.progress(40, { id: 'upload', type: 'primary', 'aria-label': 'Upload' }); // Of 100, or of your max
+this.setVal('upload', '60');
 this.alert('Check your email', { type: 'warning' });
 this.toast('Saved', { type: 'success' });
 this.toast('Review changes', { duration: 0 }); // Stays until dismissed
@@ -211,6 +238,10 @@ this.modal(
     { gap: 'm', block: true }
 );
 ```
+
+`type` is `primary`, `success`, `warning` or `danger` for buttons, badges, cards, alerts, toasts, spinners, progress bars and menu items. No type is the same as `'default'`. A spinner and a progress bar without a type take the color of the text.
+
+A toast waits while the pointer is over it and shows the time left. The close button appears with it, on touch screens it is always there.
 
 Dialogs use the first heading as their accessible name unless explicitly labelled. Escape and backdrop clicks dismiss ordinary dialogs. Provide an explicit exit for `block: true`. Dropdowns use native popovers and support arrow keys and Escape. Their spacing applies to the menu.
 
@@ -238,6 +269,8 @@ this.table([[this.escape(user.name), this.badge('Active', { type: 'success' })]]
     styles: [{ width: 200 }, { width: 100, background: 'var(--surface)' }],
 });
 ```
+
+Rows have a minimum height with room for a button or a badge. In `table-compact` only text and badges fit without stretching. `table-numbers` aligns every column but the first to the right.
 
 The wrapper, table and body get `users`, `users-table` and `users-table-body`.
 

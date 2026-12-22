@@ -4,6 +4,7 @@
         "outDir": "./.tmp/showcase/js",
         "tsBuildInfoFile": "./.tmp/showcase/js/.tsbuildinfo"
     },
-    "include": ["src/client/SHOWCASE.ts"],
+    // tsc -b notices changes only in the files listed here, not in what they import
+    "include": ["src/client/SHOWCASE.ts", "src/client/static"],
     "exclude": []
 }

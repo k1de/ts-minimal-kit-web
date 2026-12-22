@@ -2,7 +2,10 @@
 
 import { ClientApp } from './static/client.js';
 import type { AccordionItem, ButtonType, FlexDirection, NavItemType, Spacing, TextInputElement, ToastType } from './static/client.js';
+import { iconGroups, icons } from './static/icons.js';
 import { createSound } from './static/sound.js';
+
+interface Server { name: string; region: string; cpu: number; memory: number; requests: number }
 
 class ShowcaseApp extends ClientApp {
     readonly sound = createSound({ autoplayUnlock: true });
@@ -18,7 +21,7 @@ class ShowcaseApp extends ClientApp {
     private readonly gapOptions = [0, 's', 12, 'm', 'l'] as const;
 
     private readonly pages = {
-        home: this.showHome, typography: this.showTypography, buttons: this.showButtons,
+        home: this.showHome, overview: this.showOverview, typography: this.showTypography, buttons: this.showButtons, icons: this.showIcons,
         badges: this.showBadges, code: this.showCode, images: this.showImages, cards: this.showCards,
         grid: this.showGrid, flex: this.showFlex, tabs: this.showTabs, accordion: this.showAccordion,
         utilities: this.showUtilities, tables: this.showTables, alerts: this.showAlerts, modals: this.showModals,
@@ -28,16 +31,15 @@ class ShowcaseApp extends ClientApp {
     override start(): void {
         this.toggleStickyMenus(true);
         this.main({ gap: 'l' });
-        const className = ['aspect-square', 'w-full', 'p-0'];
         this.overlay(
             this.flex([
-                this.button('🌓', {
-                    className,
+                this.button(this.icon(icons.moon), {
+                    className: 'btn-icon',
                     'aria-label': 'Toggle theme',
                     onclick: () => this.toggleTheme(),
                 }),
-                this.button('☰', {
-                    className,
+                this.button(this.icon(icons.menu), {
+                    className: 'btn-icon',
                     'aria-label': 'Toggle navigation',
                     'aria-controls': 'nav sidebar',
                     'aria-expanded': true,
@@ -47,7 +49,7 @@ class ShowcaseApp extends ClientApp {
                         el.ariaExpanded = String(!this.get('sidebar')!.hidden);
                     },
                 }),
-            ], { direction: 'col', className: ['fixed', 'bottom-l', 'right-l', 'opacity-50'], style: { width: 44 } }) +
+            ], { direction: 'col', gap: 's', className: ['fixed', 'bottom-l', 'right-l', 'opacity-50'] }) +
             this.div('', { id: 'overlay-example' })
         );
     }
@@ -73,29 +75,37 @@ class ShowcaseApp extends ClientApp {
     }
 
     private buildMenus(page?: string) {
-        const item = (text: string, target: keyof typeof this.pages, type?: NavItemType) => ({
-            text, active: page === target, type, href: `#${target}`,
+        const item = (icon: string, text: string, target: keyof typeof this.pages, type?: NavItemType) => ({
+            text: this.icon(icon) + ' ' + text, active: page === target, type, href: `#${target}`,
         });
         return {
-            items: [item('Home', 'home'), item('Components', 'components'), item('Layouts', 'layouts')],
+            items: [
+                item(icons.home, 'Home', 'home'), item(icons.chart, 'Overview', 'overview'),
+                item(icons.grid, 'Components', 'components'), item(icons.layout, 'Layouts', 'layouts'),
+            ],
             sections: [
                 {
                     title: 'UI Elements',
                     items: [
-                        item('Typography', 'typography'), item('Buttons', 'buttons'), item('Badges', 'badges'),
-                        item('Images', 'images'), item('Progress', 'progress'),
+                        item(icons.type, 'Typography', 'typography'), item(icons.cursor, 'Buttons', 'buttons'),
+                        item(icons.edit, 'Icons', 'icons'), item(icons.tag, 'Badges', 'badges'),
+                        item(icons.image, 'Images', 'images'), item(icons.loader, 'Progress', 'progress'),
                     ],
                 },
                 {
                     title: 'Layout',
                     items: [
-                        item('Cards', 'cards'), item('Grid', 'grid'), item('Flex', 'flex'), item('Tabs', 'tabs'),
-                        item('Accordion', 'accordion'), item('Utilities', 'utilities'),
+                        item(icons.card, 'Cards', 'cards'), item(icons.grid, 'Grid', 'grid'), item(icons.columns, 'Flex', 'flex'),
+                        item(icons.tabs, 'Tabs', 'tabs'), item(icons.rows, 'Accordion', 'accordion'),
+                        item(icons.sliders, 'Utilities', 'utilities'),
                     ],
                 },
-                { title: 'Forms', items: [item('Inputs', 'forms')] },
-                { title: 'Feedback', items: [item('Alerts', 'alerts', this.alertsItemType), item('Modals', 'modals')] },
-                { title: 'Other', items: [item('Code', 'code'), item('Tables', 'tables')] },
+                { title: 'Forms', items: [item(icons.check, 'Inputs', 'forms')] },
+                {
+                    title: 'Feedback',
+                    items: [item(icons.bell, 'Alerts', 'alerts', this.alertsItemType), item(icons.window, 'Modals', 'modals')],
+                },
+                { title: 'Other', items: [item(icons.code, 'Code', 'code'), item(icons.table, 'Tables', 'tables')] },
             ],
         };
     }
@@ -104,7 +114,7 @@ class ShowcaseApp extends ClientApp {
         const { items, sections } = this.buildMenus(page);
         this.nav({
             items, gap: 4, padding: 's',
-            brand: this.link('ts-minimal-kit-web', { href: '#home' }),
+            brand: this.icon(icons.box) + this.link('ts-minimal-kit-web', { href: '#home' }),
         });
         this.sidebar({ sections, brand: 'SHOWCASE', gap: 's', className: 'sidebar-compact' });
     }
@@ -133,6 +143,116 @@ class ShowcaseApp extends ClientApp {
         this.append(this.text('Created by tish & Claude', { className: 'text-muted', style: { fontSize: 14 } }));
     }
 
+    // Sample data for the Overview page
+    private readonly servers: Server[] = Array.from({ length: 24 }, (_, i) => ({
+        name: 'web-' + String(i + 1).padStart(2, '0'),
+        region: ['EU', 'US', 'Asia'][i % 3],
+        cpu: i === 16 ? 94 : 22 + (i * 37) % 47,
+        memory: 4 + (i * 13) % 11,
+        requests: 21400 + (i * 7919) % 48300,
+    }));
+    private readonly filter = { region: 'All', search: '', sort: 'name' as 'name' | 'cpu' | 'requests', down: false };
+
+    private showOverview(): void {
+        const { servers, filter } = this;
+        this.intro('Overview', 'A dashboard from the kit\'s own components. Sample data.');
+
+        const sum = (key: 'cpu' | 'requests') => servers.reduce((total, server) => total + server[key], 0);
+        const requests = sum('requests');
+        const hours = Array.from({ length: 24 }, (_, i) => Math.round(requests / 24 * (1 + 0.55 * Math.sin((i - 8) / 12 * Math.PI))));
+        const storage = this.progress(6.4, { max: 10, type: 'warning', 'aria-label': 'Storage used', style: { marginBlock: 10 } });
+        this.append(this.grid([
+            this.metric('success', icons.server, 'Servers', String(servers.length), this.icon(icons.warning, { style: { color: 'var(--warning)' } }) + ' 1 high load',
+                this.bars('success', servers.map(({ name, cpu }) => ({ title: `${name}: ${cpu}%`, value: cpu, warn: cpu > 90 }))),
+                ['CPU by server', `Average ${Math.round(sum('cpu') / servers.length)}%`]),
+            this.metric('primary', icons.activity, 'Requests today', requests.toLocaleString('en'), '+4.2%<br>vs yesterday',
+                this.bars('primary', hours.map((value, hour) => ({ title: `${hour}:00: ${value.toLocaleString('en')}`, value }))),
+                ['By hour', 'Peak ' + Math.max(...hours).toLocaleString('en')]),
+            this.metric('warning', icons.database, 'Storage', '6.4 TB', 'of 10 TB', storage, ['64% used', '3.6 TB free']),
+        ], { columns: 3, gap: 'm' }));
+
+        const regions = ['All', 'EU', 'US', 'Asia'].map(region => this.button(region, {
+            'aria-pressed': region === filter.region,
+            onclick: el => {
+                filter.region = region;
+                for (const button of el.parentElement!.children) button.ariaPressed = String(button === el);
+                this.renderServers();
+            },
+        }));
+        const search = this.input({
+            type: 'search', placeholder: 'Search by name', 'aria-label': 'Search by name', value: filter.search,
+            oninput: el => { filter.search = el.value; this.renderServers(); },
+        });
+        const sort = this.select({
+            'aria-label': 'Sort by', selected: filter.sort,
+            options: [{ value: 'name', text: 'Name' }, { value: 'cpu', text: 'CPU' }, { value: 'requests', text: 'Requests' }],
+            onchange: el => { filter.sort = el.value as typeof filter.sort; this.renderServers(); },
+        });
+        const direction = () => this.icon(filter.down ? icons.down : icons.up);
+        this.append(this.flex([
+            this.div(this.icon(icons.search) + search, { className: 'input-icon' }),
+            sort,
+            this.button(direction(), {
+                className: 'btn-icon', 'aria-label': 'Reverse order', title: 'Reverse order',
+                onclick: el => {
+                    filter.down = !filter.down;
+                    el.innerHTML = direction();
+                    this.renderServers();
+                },
+            }),
+            this.button(this.icon(icons.refresh) + 'Refresh', { onclick: el => this.refresh(el) }),
+            this.flex(regions, { gap: 's', className: 'ml-auto' }),
+        ], { gap: 's' }));
+        this.append(this.card('', { id: 'servers', padding: 0 }));
+        this.renderServers();
+    }
+
+    private renderServers(): void {
+        const { region, search, sort, down } = this.filter;
+        const servers = this.servers
+            .filter(server => (region === 'All' || server.region === region) && server.name.includes(search.trim().toLowerCase()))
+            .sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : a[sort] - b[sort]) * (down ? -1 : 1));
+        const actions = [['Restart', icons.refresh], ['Copy link', icons.link], ['Stop', icons.power]] as const;
+        const rows = servers.map(({ name, region, cpu, memory, requests }) => {
+            const high = cpu > 90;
+            const buttons = actions.map(([label, icon]) => this.button(this.icon(icon), {
+                className: ['btn-icon', 'btn-ghost'], 'aria-label': `${label} ${name}`, title: label,
+                onclick: () => this.toast(`${label}: ${name}`),
+            }));
+            const title = this.span(name, { className: 'font-semibold', style: { color: 'var(--text)', whiteSpace: 'nowrap' } });
+            return [
+                this.flex([this.badge('', { type: high ? 'warning' : 'success' }), title, region, high ? this.badge('High load', { type: 'warning' }) : ''], {
+                    gap: 's', className: ['flex-nowrap', 'items-center'],
+                }),
+                cpu + '%', memory + ' GB', requests.toLocaleString('en'),
+                this.flex(buttons, { gap: 0, className: ['flex-nowrap', 'justify-end'] }),
+            ];
+        });
+        this.updateHtml('servers', rows.length
+            ? this.table(rows, { headers: ['Server', 'CPU', 'Memory', 'Requests', 'Actions'], className: ['table-numbers', 'w-full'] })
+            : this.div('Nothing found', { padding: 'l', className: 'text-center' }));
+    }
+
+    private metric(type: 'primary' | 'success' | 'warning', icon: string, label: string, value: string, note: string, chart: string, captions: string[]): string {
+        return this.card(
+            this.flex([
+                this.icon(icon, { style: { fontSize: 44, strokeWidth: '1.2', color: `var(--${type})` } }),
+                this.div(label + this.div(value, { className: 'font-semibold', style: { fontSize: 24, lineHeight: 1.25, color: 'var(--text)' } })),
+                this.div(note, { className: ['ml-auto', 'text-right'] }),
+            ], { gap: 's', className: ['flex-nowrap', 'items-center'], style: { fontSize: 13 } }) +
+            chart +
+            this.flex(captions.map(caption => this.span(caption)), { gap: 's', className: 'justify-between', style: { fontSize: 12 } }),
+            { type, gap: 12 }
+        );
+    }
+
+    private bars(type: string, items: { title: string; value: number; warn?: boolean }[]): string {
+        const max = Math.max(...items.map(({ value }) => value));
+        return this.flex(items.map(({ title, value, warn }) => this.div('', {
+            title, style: { flex: 1, height: value / max * 100 + '%', borderRadius: '2px 2px 0 0', background: `var(--${warn ? 'warning' : type})` },
+        })), { gap: 2, className: ['flex-nowrap', 'items-end'], style: { height: 28 } });
+    }
+
     private showTypography(): void {
         this.intro('Typography', 'The page title uses Heading 1.');
 
@@ -155,10 +275,78 @@ class ShowcaseApp extends ClientApp {
         );
         this.section('Button Variants', this.flex(buttons));
 
+        const tools = [['Edit', icons.edit], ['Copy link', icons.link], ['Delete', icons.trash]] as const;
+        const square = (className: string[]) => tools.map(([label, icon]) => this.button(this.icon(icon), {
+            className, 'aria-label': label, title: label, onclick: () => this.toast(label + ' clicked'),
+        }));
+        this.section('Buttons with Icons',
+            this.flex([
+                this.button(this.icon(icons.plus) + 'Create', { type: 'primary', onclick: () => this.toast('Created') }),
+                this.button(this.icon(icons.download) + 'Download', { onclick: () => this.toast('Downloaded') }),
+                this.button(this.icon(icons.refresh) + 'Refresh', { onclick: el => this.refresh(el) }),
+            ]) +
+            this.flex([...square(['btn-icon']), ...square(['btn-icon', 'btn-ghost'])], { gap: 's' }) +
+            this.code(`this.button(this.icon(icons.plus) + 'Create', { type: 'primary' });
+this.button(this.icon(icons.edit), { className: ['btn-icon', 'btn-ghost'], 'aria-label': 'Edit' });`, { block: true, language: 'typescript' })
+        );
+
         this.section('Dropdown Menu', this.dropdown('Actions', [
-            { text: 'Edit', onclick: () => this.toast('Edit clicked') },
-            { text: 'Delete', onclick: () => this.toast('Delete clicked', { type: 'danger' }) },
+            { text: this.icon(icons.edit) + 'Edit', onclick: () => this.toast('Edit clicked') },
+            { text: this.icon(icons.trash) + 'Delete', onclick: () => this.toast('Delete clicked', { type: 'danger' }) },
         ], { type: 'primary' }));
+    }
+
+    /** The spinner is as large as the icon it replaces, so the button stays in place */
+    private refresh(button: HTMLButtonElement): void {
+        const content = button.innerHTML;
+        button.innerHTML = this.spinner() + button.textContent;
+        button.disabled = true;
+        setTimeout(() => {
+            button.innerHTML = content;
+            button.disabled = false;
+            if (button.isConnected) this.toast('Data refreshed', { type: 'success' });
+        }, 1000);
+    }
+
+    private showIcons(): void {
+        this.intro('Icons', 'Outlines from icons.ts, or your own on a 24 × 24 field.');
+
+        this.section('Icons in Context',
+            this.text('An icon takes its size and color from the text around it') +
+            this.heading(this.icon(icons.server) + ' Servers', 1) +
+            this.text(this.icon(icons.check, { style: { color: 'var(--success)' } }) + ' All systems operational') +
+            this.icon(icons.database, { 'aria-label': 'Database', style: { fontSize: 40, color: 'var(--primary)' } })
+        );
+
+        // Whole SVGs, the way icon sites give them: solid, outlined and with colors of its own
+        const heart = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 14L2 8a3.6 3.6 0 0 1 6-4 3.6 3.6 0 0 1 6 4z"/></svg>';
+        const smile = '<svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="16" cy="16" r="12"/><path d="M11 18a5 5 0 0 0 10 0M12 12h.1M20 12h.1" stroke-linecap="round"/></svg>';
+        const palette = '<svg viewBox="0 0 20 20"><path fill="#e03131" d="M2 2h7v7H2z"/><path fill="#2f9e44" d="M11 2h7v7h-7z"/><path fill="#5577ff" d="M2 11h7v7H2z"/><path fill="#e67700" d="M11 11h7v7h-7z"/></svg>';
+        this.section('Icons from Any Set',
+            this.text('Paste a whole SVG. It keeps its own colors, or takes the color of the text. An image becomes an icon with a class.') +
+            this.flex([
+                this.button(this.icon(heart) + 'Like', { type: 'danger', onclick: () => this.toast('Liked') }),
+                this.button(this.icon(smile) + 'Feedback', { onclick: () => this.toast('Thank you') }),
+                this.button(this.icon(palette) + 'Theme', { onclick: () => this.toggleTheme() }),
+                this.button(this.image(this.picture(0), { className: ['icon', 'rounded-ellipse'] }) + 'Profile', { onclick: () => this.go('#images') }),
+            ]) +
+            this.code(this.escape(`const heart = '<svg viewBox="0 0 16 16"><path d="..."/></svg>';\nthis.button(this.icon(heart) + 'Like', { type: 'danger' });
+this.button(this.image('photo.jpg', { className: ['icon', 'rounded-ellipse'] }) + 'Profile');`), {
+                block: true, language: 'typescript',
+            })
+        );
+
+        const groups = Object.entries(iconGroups).map(([group, set]) => {
+            // Whole blocks with their own spacing: columns start level, a title never ends one
+            const [first, second, ...rest] = Object.entries(set).map(([name, icon], i, { length }) => this.div(this.icon(icon) + ' ' + name, {
+                style: { breakInside: 'avoid', paddingBottom: i < length - 1 ? 6 : 20 },
+            }));
+            const title = this.heading(group[0].toUpperCase() + group.slice(1), 3, { style: { paddingBottom: 6 } });
+            return this.div(title + first + second, { style: { breakInside: 'avoid' } }) + rest.join('');
+        });
+        this.section('All Icons', this.code("import { icons } from './static/icons.js';\nthis.icon(icons.bell);", {
+            block: true, language: 'typescript',
+        }) + this.div(groups.join(''), { style: { columns: '9rem' } }));
     }
 
     // Self-contained image samples. Reuse each illustration across hash changes.
@@ -234,6 +422,7 @@ console.log(message);`;
             this.heading('Errors ' + this.badge('3', { type: 'danger' }), 1) +
             this.heading('Product title ' + this.badge('New', { type: 'success' }), 3) +
             this.text('Status: ' + this.badge('Active', { type: 'primary' })) +
+            this.text(this.badge('', { type: 'success' }) + ' Online: a badge without a label is a dot') +
             this.table([['Tasks', this.badge('5')]], { className: 'table-compact' })
         );
     }
@@ -242,6 +431,11 @@ console.log(message);`;
         this.intro('Cards', 'Container components');
 
         this.append(this.card('This is a basic card with simple content.'));
+
+        const cards = this.variants.map(({ label, type }) =>
+            this.card(this.heading(label, 3) + this.text(`type: '${type}'`, { className: 'text-secondary' }), { type, gap: 's' })
+        );
+        this.append(this.grid(cards, { columns: 5, gap: 'm' }));
         this.section('Card with Elements',
             this.text('Cards can contain any HTML content.') +
             this.flex([this.badge('New', { type: 'success' }), this.badge('Featured', { type: 'primary' })]) +
@@ -602,7 +796,7 @@ this.flex(actions, { gap: 's', className: 'justify-center' })`;
             this.toast(message, { type });
         };
         this.modal(
-            this.alert('⚠️ Critical Action Required', { type: 'warning' }) +
+            this.alert(this.icon(icons.warning) + ' Critical Action Required', { type: 'warning' }) +
             this.heading('System Update') +
             this.text('This is a blocking modal. You cannot close it by clicking outside.') +
             this.flex([
@@ -616,14 +810,29 @@ this.flex(actions, { gap: 's', className: 'justify-center' })`;
     private showProgress(): void {
         this.intro('Progress', 'Loading and progress states');
 
-        const spinner = this.spinner({ role: 'status', 'aria-label': 'Loading', style: { fontSize: 40 } });
-        this.section('Loading Spinner', this.div(spinner, { className: 'text-center' }));
+        this.section('Progress Bars',
+            this.stack(this.variants.map(({ label, type }, i) => this.progress(20 + i * 15, { type, 'aria-label': label })), 'm') +
+            this.flex([
+                this.progress(40, { id: 'upload', type: 'primary', 'aria-label': 'Upload', className: 'flex-1' }),
+                this.span('40%', { id: 'upload-text' }),
+                this.button('Add 20%', { onclick: () => {
+                    const value = (Number(this.val('upload')) + 20) % 120;
+                    this.setVal('upload', String(value));
+                    this.updateText('upload-text', value + '%');
+                } }),
+            ], { gap: 's', className: ['flex-nowrap', 'items-center'] }) +
+            this.code(`this.progress(40, { id: 'upload', type: 'primary', 'aria-label': 'Upload' });
+this.setVal('upload', '60');`, { block: true, language: 'typescript' })
+        );
+
+        this.section('Loading Spinners', this.flex(this.variants.map(({ label, type }) =>
+            this.spinner({ type, role: 'status', 'aria-label': label, style: { fontSize: 40 } })), { gap: 'l' }));
 
         this.section('Spinners in Context',
-            this.text('A spinner takes its size from the line of text around it') +
+            this.text('A spinner takes its size and color from the text around it') +
             this.heading('Loading ' + this.spinner(), 1) +
             this.text('Checking the connection ' + this.spinner()) +
-            this.button(this.spinner() + 'Saving') +
+            this.flex(this.variants.map(({ type }) => this.button(this.spinner() + 'Saving', { type }))) +
             this.table([['Tasks', this.spinner()]], { className: 'table-compact' })
         );
     }

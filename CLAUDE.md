@@ -35,6 +35,7 @@ new App();
 -   Set `gap` on each parent that needs spacing. It affects direct children only. `main` keeps its settings across `html`, `append` and `clear`. `main()` resets them.
 -   Use `card(title + body, { gap: 'm' })` or `stack([title, body], 8)`. Use `separator(0)` inside a stack. Keep `spacer` for intentional empty blocks.
 -   `gap` and `padding` accept `0`, `'none'`, `'s'`, `'m'`, `'l'`, pixel numbers and lengths in px, rem, em or %. Object styles support numeric lengths and unitless properties such as opacity and lineHeight.
+-   `type` colors buttons, badges, cards, alerts, toasts, spinners, `progress(value)` and menu items. No type is the same as `'default'`. Buttons, tabs, fields and menu items share one height, `--control`.
 -   Use `className` with a string or an array of utilities. Conditional entries like `busy && 'opacity-50'` are supported. See [utils.css](./public/utils.css).
 
 ## Content and Events
@@ -42,6 +43,7 @@ new App();
 -   Any content is HTML. Escape external data yourself with `this.escape(value)`, or `this.br(value)` to keep line breaks. Attributes and field values (`value` of inputs and textareas) are escaped automatically.
 -   Content covers `text`, `heading`, `button`, `link`, `code`, `alert`, `toast`, labels, menu items, titles, table cells and containers. Use `updateText` for live plain values. Keep templates, styles and attribute names application-controlled.
 -   Load data first, then build interactive markup and insert it right away. The kit binds handlers during insertion. For an element outside the document call `this.bind(parent)`.
+-   Use `icon(icons.plus)` with outlines from `static/icons.ts`, your own outline on a 24 × 24 field or a whole `<svg>`. Keep your icons in your own file. Give an image the class `icon` to make it one. Icon buttons take `className: 'btn-icon'`.
 -   Use a stable unique `id` for elements you update. Use `updateText` for plain text and `updateHtml` for composed markup. Rebuild menus only when necessary. Use `href` for navigation and `onclick` for actions.
 -   Give fields a `label`, use `hint` for help and give icon buttons an `aria-label`. For `modal(content, { block: true })` include an explicit close action.
 

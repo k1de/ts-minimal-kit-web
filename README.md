@@ -39,7 +39,7 @@ ts-minimal-kit-web/
 │   └── client/        # Client-side code
 │       ├── index.ts   # Client entry point
 │       ├── SHOWCASE.ts  # demonstration of features
-│       └── static/    # UI framework (+ opt-in sounds)
+│       └── static/    # UI framework (+ opt-in icons and sounds)
 ├── public/            # Static files & compiled client
 │   ├── index.html     # Main HTML
 │   ├── js/            # Compiled client (created automatically)
@@ -153,6 +153,7 @@ After building SHOWCASE, run `node scripts/tests/browser.mjs` for optional check
 -   Component-based UI framework
 -   SPA hash routing
 -   Dark/light theme support
+-   Icons (opt-in set, or any SVG)
 -   UI sounds (opt-in, no audio files)
 -   Multiple layouts (nav, sidebar)
 -   Menu item states (current page, colors)
@@ -165,7 +166,8 @@ Layouts: cards, stacks, grids, flex, tabs.
 Forms: inputs, selects, checkboxes, tables.
 Actions: buttons, dropdowns, modals.
 Feedback: alerts, toasts, badges.
-Progress: spinners.
+Graphics: icons, images.
+Progress: progress bars, spinners.
 
 **See [EXAMPLES.md](./EXAMPLES.md) for complete component reference and usage examples.**
 

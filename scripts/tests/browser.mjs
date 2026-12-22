@@ -57,9 +57,9 @@ async function checkComponents() {
     assert(get('outer-btn').ariaExpanded === 'false', 'Dropdown closed from code');
 
     const content = app.card(app.text(word) + app.button('OK'), { gap: 8, id: 'content' });
-    app.modal(content, { gap: 8, style: { maxHeight: 160 } });
+    app.modal(content, { gap: 8, style: { maxHeight: 100 } });
     const card = get('content');
-    assert(card.scrollHeight === card.clientHeight && card.offsetHeight > 160, 'Dialog shrank its content');
+    assert(card.scrollHeight === card.clientHeight && card.offsetHeight > 100, 'Dialog shrank its content');
     const escape = () => {
         const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
         (document.activeElement || document.body).dispatchEvent(event);
@@ -171,7 +171,7 @@ async function checkComponents() {
     assert(narrow.offsetWidth === 140 && narrow.offsetHeight === 70, 'Canvas overflow or distortion');
     assert(narrow.width === 200 && narrow.height === 100, 'Canvas resolution changed');
 
-    // Badges and spinners take the height of the line they stand in, a single digit is a circle
+    // Badges, icons and spinners take the height of the line they stand in, a single digit is a circle
     const size = el => el.getBoundingClientRect();
     const same = (...values) => Math.max(...values) - Math.min(...values) < 0.25;
     for (const [name, place] of Object.entries({
@@ -190,23 +190,22 @@ async function checkComponents() {
         row: content => app.flex([content, app.div('', { style: { height: 80 } })]),
         column: content => app.stack([content, app.text('Text')]),
     })) {
-        const heights = ['Text', app.badge('1'), app.badge('8'), app.badge('Active'), app.spinner(), app.span('Text ' + app.badge('Active') + app.spinner())].map(content => {
+        const heights = ['Text', app.badge('1'), app.badge('8'), app.badge('Active'), app.badge(''), app.icon(''), app.image('', { className: 'icon' }), app.spinner(), app.span('Text ' + app.badge('Active') + app.spinner())].map(content => {
             app.html(app.div(place(content), { id: 'place' }));
             const badge = get('place').querySelector('.badge');
             if (badge) {
                 const { width, height } = size(badge);
                 assert(height > 0 && same(width, height) === (badge.textContent !== 'Active'), `${name}: badge ${width}x${height}`);
-                assert(parseFloat(getComputedStyle(badge).paddingLeft) > height / 5, name + ': badge label touches the edge');
+                if (badge.textContent) assert(parseFloat(getComputedStyle(badge).paddingLeft) > height / 5, name + ': badge label touches the edge');
             }
-            const spinner = get('place').querySelector('.spinner');
-            if (spinner) {
-                const { width, height, marginTop, marginBottom } = getComputedStyle(spinner);
-                const line = getComputedStyle(spinner.parentElement).lineHeight;
-                assert(width === height && same(parseFloat(height) + parseFloat(marginTop) + parseFloat(marginBottom), parseFloat(line)), `${name}: spinner ${width}x${height} in ${line}`);
+            for (const sign of get('place').querySelectorAll('.icon, .spinner')) {
+                const { width, height, marginTop, marginBottom } = getComputedStyle(sign);
+                const line = getComputedStyle(sign.parentElement).lineHeight;
+                assert(width === height && same(parseFloat(height) + parseFloat(marginTop) + parseFloat(marginBottom), parseFloat(line)), `${name}: ${sign.classList} ${width}x${height} in ${line}`);
             }
             return size(get('place')).height;
         });
-        assert(same(...heights), name + ': badge or spinner changed the line ' + heights);
+        assert(same(...heights), name + ': a badge, icon or spinner changed the line ' + heights);
     }
     app.html(app.badge('8', { id: 'large', style: { fontSize: 40 } }));
     assert(size(get('large')).height > 40 && same(size(get('large')).width, size(get('large')).height), 'Large badge');
@@ -216,6 +215,73 @@ async function checkComponents() {
         app.html(app.table(['1', '2', '3'], { id: 'plain', className }) + app.table(['2', '3'], { id: 'headed', className, headers: ['1'] }));
         assert(same(size(get('plain')).height, size(get('headed')).height), className + ' table header is not as tall as a row');
     }
+
+    // A whole SVG from any set keeps its own field and colors, or takes the color of the text
+    const shape = '<path d="M0 0h9v9z"/></svg>';
+    app.html(app.text(app.icon('<svg width="16" height="16" viewBox="0 0 16 16">' + shape) +
+        app.icon('<svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="red" stroke-width="3">' + shape), { id: 'foreign', style: { color: 'rgb(1, 2, 3)' } }));
+    const [filled, outlined] = [...get('foreign').querySelectorAll('.icon > svg')].map(svg => {
+        const [inner, outer] = [svg.firstChild.getBoundingClientRect(), size(svg.parentElement)];
+        assert(same(inner.width, outer.width * 9 / svg.viewBox.baseVal.width), `Foreign icon is drawn ${inner.width}px wide in ${outer.width}px`);
+        return getComputedStyle(svg.firstChild);
+    });
+    assert(filled.fill === 'rgb(1, 2, 3)' && filled.stroke === 'none', 'Filled icon lost its fill');
+    assert(outlined.fill === 'none' && outlined.stroke === 'rgb(255, 0, 0)' && outlined.strokeWidth === '3px', 'Outlined icon lost its colors');
+
+    // A spinner and a progress bar are drawn in the color of the text or of their type
+    app.html(app.div(app.spinner() + app.progress(40), { id: 'text-color', style: { color: 'rgb(1, 2, 3)' } }) + app.spinner({ type: 'danger' }) + app.progress(6.4, { id: 'bar', type: 'danger', max: 10 }));
+    for (const el of get('text-color').children) assert(getComputedStyle(el).color === 'rgb(1, 2, 3)', el.className + ' has a color of its own');
+    assert(getComputedStyle(document.querySelector('.spinner-danger')).borderTopColor === 'rgb(224, 49, 49)', 'Spinner lost its type color');
+    assert(getComputedStyle(get('bar')).color === 'rgb(224, 49, 49)' && get('bar').offsetHeight === 8 && get('bar').position === 0.64, 'Progress bar');
+    app.setVal('bar', '7');
+    assert(get('bar').position === 0.7, 'Progress bar did not move');
+
+    // Controls share one height, so they line up in a row and never stretch a table row
+    const field = { 'aria-label': 'Field' };
+    const controls = {
+        button: app.button('Text'), 'button with an icon': app.button(app.icon('') + 'Text'), 'icon button': app.button(app.icon(''), { className: 'btn-icon' }),
+        dropdown: app.dropdown('Text', []), input: app.input(field), date: app.input({ ...field, type: 'date' }), file: app.input({ ...field, type: 'file' }),
+        'input with an icon': app.div(app.icon('') + app.input(field), { className: 'input-icon' }), select: app.select({ ...field, options: [{ value: '', text: 'Text' }] }),
+    };
+    app.html(app.flex(Object.values(controls), { id: 'controls' }) + app.tabs([{ label: 'Text', content: '' }]) +
+        app.table([['Text'], ...Object.values(controls).map(html => [html])], { id: 'rows' }));
+    const height = size(document.querySelector('.nav-item')).height;
+    [...get('controls').children].forEach((el, i) => assert(same(size(el).height, height), `${Object.keys(controls)[i]} is ${size(el).height}px, not ${height}`));
+    assert(same(size(document.querySelector('.tab')).height, height), `tab is ${size(document.querySelector('.tab')).height}px, not ${height}`);
+    for (const control of ['', '2.75rem']) { // The second is for fingers
+        document.documentElement.style.setProperty('--control', control);
+        const rows = [...get('rows-table').rows].map(row => size(row).height);
+        assert(same(...rows), 'A control stretched its table row: ' + rows);
+    }
+    document.documentElement.style.removeProperty('--control');
+    const square = size(document.querySelector('.btn-icon'));
+    assert(same(square.width, square.height), 'Icon button is not square');
+
+    const file = get('rows-table').querySelector('[type="file"]'); // Not stretched there
+    file.style.minHeight = 0;
+    assert(same(size(file).height, height), 'A file field has empty space under its button');
+
+    // Inline markup does not break a menu item into columns, an icon stands apart from its label
+    const between = (first, second) => {
+        const range = document.createRange();
+        range.setStartAfter(first);
+        range.setEndAfter(second);
+        return range.getBoundingClientRect().left - size(first).right;
+    };
+    for (const className of ['nav-item', 'sidebar-item', 'dropdown-item', 'tab', 'sidebar-brand', 'btn']) {
+        app.html(app.div('Us' + app.span('er') + 's', { id: 'plain', className: [className, 'w-fit'] }) +
+            app.div(app.icon('') + 'Users', { id: 'marked', className: [className, 'w-fit'] }) +
+            app.div(app.icon('') + 'Users', { id: 'apart', className: [className, 'gap-m'] }));
+        const [marked, plain] = [get('marked').firstChild, get('plain').querySelector('span')];
+        assert(same(between(marked, marked.nextSibling), 6), `${className}: the label is ${between(marked, marked.nextSibling)}px from its icon`);
+        assert(getComputedStyle(get('apart')).columnGap === '16px', className + ' with an icon ignores utilities');
+        if (className !== 'btn') assert(same(between(plain, plain.nextSibling), 0), className + ' broke a word with inline markup');
+    }
+
+    // Ghost buttons keep their type, signs drawn with color alone keep it in forced colors or follow the text
+    app.html(app.button('Text', { id: 'ghost', type: 'danger', className: 'btn-ghost' }) + app.div(app.badge('') + app.spinner() + app.progress(1), { id: 'signs' }));
+    assert(getComputedStyle(get('ghost')).color === 'rgb(224, 49, 49)', 'Ghost button lost its type color');
+    for (const el of get('signs').children) assert(getComputedStyle(el).forcedColorAdjust === 'preserve-parent-color', el.className + ' is invisible in forced colors');
 
     // Labels stay on one line inside their padding: a narrow table scrolls, a tight row takes the space from its text
     const whole = el => {
@@ -276,6 +342,48 @@ async function checkComponents() {
     get('retry').click();
     assert(hits === 1, 'Markup in a toast lost its handlers');
     get('retry').closest('.toast').remove();
+    for (const text of ['Success!', word, app.heading('Title') + word]) {
+        app.toast(text, { duration: 0 });
+        const close = document.querySelector('.toast-close');
+        close.focus(); // Shows the button
+        for (const animation of close.parentElement.getAnimations({ subtree: true })) animation.finish();
+        const range = document.createRange();
+        range.setEndBefore(close);
+        range.setStart(close.parentElement, 0);
+        const gap = size(close).left - Math.max(...[...range.getClientRects()].map(rect => rect.right));
+        assert(gap >= 3, `The close button is ${gap}px from the text`);
+        const { paddingLeft, paddingRight } = getComputedStyle(close.parentElement);
+        assert(paddingLeft === paddingRight, 'A toast is not symmetrical while its button is hidden');
+        const box = size(get('toast'));
+        assert(size(close).right <= box.right && size(close).top >= box.top, 'The close button is cut off');
+        close.click();
+    }
+
+    // The time stops under the mouse and goes on after it, even if a modal took the toast in between
+    const wait = time => new Promise(resolve => setTimeout(resolve, time));
+    app.toast('Text', { duration: 400 });
+    const timed = document.querySelector('.toast');
+    const timeLeft = () => parseFloat(timed.style.getPropertyValue('--toast-left'));
+    await wait(150);
+    let over = true;
+    let mouse = true;
+    const { matchMedia } = window;
+    timed.matches = () => over; // A page cannot move the pointer
+    window.matchMedia = () => ({ matches: mouse });
+    const left = timeLeft();
+    assert(left > 0 && left < 100, `The line shows ${left}% of the time`);
+    app.modal('Text');
+    await wait(500);
+    assert(timed.isConnected && timeLeft() === left, 'A toast went on under the pointer');
+    app.closeModal();
+    over = false;
+    await wait(150);
+    assert(timeLeft() < left, 'A toast did not go on after the pointer');
+    over = true; // A tap leaves :hover behind
+    mouse = false;
+    await wait(500);
+    assert(!timed.isConnected, 'A toast stayed after its time');
+    window.matchMedia = matchMedia;
 
     app.toggleSidebar(true);
     for (const rule of [...document.styleSheets].flatMap(sheet => [...sheet.cssRules])) {

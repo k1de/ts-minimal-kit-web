@@ -42,8 +42,9 @@
     --space-l: 1.5rem;
 
     /* Sizing */
-    --radius: 0.5rem;
-    --radius-l: 1rem;
+    --control: 2.25rem; /* Height of everything people press or fill in */
+    --radius: 0.625rem;
+    --radius-l: 1.125rem;
     --transition: 150ms ease;
     --shadow: 1px 2px 4px color-mix(in srgb, var(--shadow-color) 8%, transparent);
     --shadow-l: 2px 4px 8px color-mix(in srgb, var(--shadow-color) 8%, transparent);
@@ -106,7 +107,8 @@
 }
 
 body {
-    font: 16px/1.5 system-ui, -apple-system, sans-serif;
+    font: 0.9375rem/1.6 system-ui, -apple-system, sans-serif;
+    font-variant-numeric: tabular-nums;
     color: var(--text);
     background: var(--bg);
     min-height: 100vh;
@@ -122,14 +124,35 @@ img, canvas { max-width: 100%; }
 :where(pre, .table, .tabs, .btn) { overflow-wrap: normal; }
 :where(h1, h2, h3, h4, h5, h6) { line-height: 1.3; }
 
-h1, h2, h3 { letter-spacing: -0.025em; }
+h1, h2, h3 { font-weight: 620; letter-spacing: -0.025em; }
 h1 { font-size: 1.75rem; }
 h2 { font-size: 1.1875rem; }
 h3 { font-size: 1.0625rem; }
 h1, h2, h3, h4, h5, h6, p { color: var(--text); }
 div { color: var(--text-secondary); }
 
-.nav-item, .sidebar-item, .btn, .label { font-size: 0.9375rem; font-weight: 550; }
+.btn, .tab, .nav-item, .sidebar-item, .label { font-weight: 500; }
+.label, .table { font-size: 0.875rem; }
+
+/* One size for controls, so they line up in a row */
+.btn, .tab, .input, .select, .textarea, .nav-item, .sidebar-item, .dropdown-item {
+    min-height: var(--control);
+    padding: 0.25rem 0.75rem;
+    font-size: 0.875rem;
+}
+
+/* A menu item is a line of text, inline markup included */
+.nav-item, .sidebar-item, .dropdown-item {
+    display: block;
+    align-content: center;
+}
+
+/* An icon next to a label */
+.btn, :is(.tab, .nav-item, .sidebar-item, .sidebar-brand, .dropdown-item):where(:has(> .icon, > .spinner)) {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+}
 
 a:where(:not(.nav-item, .sidebar-item)) { color: var(--primary-text); text-underline-offset: 0.2em; }
 a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; }
@@ -187,7 +210,6 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
 .sidebar {
     background: var(--surface);
     padding: var(--space-m) var(--space-l);
-    box-shadow: var(--shadow);
     z-index: 0;
 }
 
@@ -228,10 +250,7 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
     overflow-x: auto;
 }
 
-.nav-item {
-    padding: var(--space-s) var(--space-m);
-    white-space: nowrap;
-}
+.nav-item { white-space: nowrap; }
 
 /* === Sidebar === */
 .sidebar {
@@ -268,11 +287,6 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
     list-style: none;
 }
 
-.sidebar-item {
-    display: block;
-    padding-block: var(--space-s);
-}
-
 /* === Menu items === */
 .nav-item,
 .sidebar-item {
@@ -285,15 +299,13 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
 .nav-item:focus-visible,
 .sidebar-item:focus-visible { outline-offset: -3px; }
 
-/* Hover comes after the current item, so the current item highlights too. */
-.nav-item.active,
-.sidebar-item.active {
-    background: var(--bg-secondary);
+:where(.nav-item, .sidebar-item).active { /* A type color below wins */
+    background: color-mix(in srgb, currentColor 14%, transparent);
+    color: var(--primary-text);
 }
 
-.nav-item:hover,
-.sidebar-item:hover {
-    background: var(--surface-secondary);
+:where(.nav-item, .sidebar-item):not(.active):hover {
+    background: var(--bg-secondary);
     color: var(--text);
 }
 
@@ -355,14 +367,23 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-l);
-    padding: var(--space-l);
-    box-shadow: var(--shadow-l);
+    padding: 1.25rem;
     overflow: hidden;
 }
 
-:where(.card) .card {
-    background: var(--bg);
-    box-shadow: none;
+:where(.card) .card { background: var(--bg); }
+
+/* A type paints a gradient of its color */
+.card-primary { --card-color: var(--primary); }
+.card-success { --card-color: var(--success); }
+.card-warning { --card-color: var(--warning); }
+.card-danger { --card-color: var(--danger); }
+.card-primary,
+.card-success,
+.card-warning,
+.card-danger {
+    background: linear-gradient(120deg, color-mix(in srgb, var(--card-color) 10%, var(--surface)), var(--surface) 78%);
+    border-color: color-mix(in srgb, var(--card-color) 25%, var(--border));
 }
 
 /* Fix for regular ul/ol lists */
@@ -421,7 +442,6 @@ ol {
 .select,
 .textarea {
     max-width: 100%;
-    padding: var(--space-s) var(--space-m);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg);
@@ -436,14 +456,32 @@ ol {
     outline: 1px solid transparent; /* Visible in forced colors */
 }
 
+/* Fills a file field inside its padding and border, or it sticks to the top */
+.input::file-selector-button { height: calc(var(--control) - 0.5rem - 2px); }
+
 .select {
     appearance: auto;
     cursor: pointer;
-    border-bottom-color: var(--primary);
 }
 
 .textarea {
+    padding-block: 0.5rem;
     resize: vertical;
+}
+
+/* An icon inside a field: this.div(icon + input, { className: 'input-icon' }) */
+.input-icon { position: relative; }
+.input-icon > .icon {
+    position: absolute;
+    inset-block: 0;
+    left: 0.75rem;
+    margin-block: auto;
+    color: var(--text-secondary);
+    pointer-events: none;
+}
+.input-icon > .input {
+    width: 100%;
+    padding-left: 2.5rem;
 }
 
 /* Checkbox & Radio */
@@ -468,7 +506,6 @@ ol {
     padding: 0;
     accent-color: var(--primary);
     cursor: pointer;
-    min-height: 32px;
 }
 
 /* === Button === */
@@ -477,9 +514,7 @@ ol {
     max-width: 100%;
     flex-shrink: 0;
     display: inline-flex;
-    align-items: center;
     justify-content: center;
-    padding: var(--space-s) var(--space-m);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
@@ -487,7 +522,6 @@ ol {
     cursor: pointer;
     transition: var(--transition);
     text-decoration: none;
-    gap: var(--space-s);
 }
 
 .btn:not(:disabled):hover {
@@ -495,8 +529,8 @@ ol {
 }
 
 .btn[aria-pressed="true"] {
-    border-color: var(--primary);
-    background-color: var(--primary-bg);
+    border-color: color-mix(in srgb, var(--primary) 40%, transparent);
+    background-color: color-mix(in srgb, var(--primary) 14%, transparent);
     color: var(--primary-text);
 }
 
@@ -530,7 +564,18 @@ ol {
     color: white;
 }
 
-.btn img { vertical-align: middle; }
+/* A square for a single icon */
+.btn-icon {
+    width: var(--control);
+    padding: 0;
+}
+
+/* No frame until hovered */
+.btn-ghost {
+    border-color: transparent;
+    background-color: transparent;
+    color: var(--text-secondary);
+}
 
 /* === Dropdown === */
 .dropdown {
@@ -558,9 +603,7 @@ ol {
 }
 
 .dropdown-item {
-    display: block;
     width: 100%;
-    padding: var(--space-s) var(--space-m);
     border: 0;
     color: var(--text);
     background: none;
@@ -608,6 +651,16 @@ ol {
     background: var(--bg-secondary);
     color: var(--text-secondary);
     overflow-wrap: break-word;
+}
+
+/* Without a label it is a status dot */
+.badge:where(:empty) {
+    width: 0.5rem;
+    height: 0.5rem;
+    min-width: 0;
+    padding: 0;
+    margin-block: calc((1lh - 0.5rem) / 2);
+    background: var(--text-muted);
 }
 
 .badge-primary,
@@ -704,7 +757,7 @@ pre code {
 .alert,
 .toast {
     --notification-border: var(--text-secondary);
-    padding: var(--space-m);
+    padding: 0.75rem var(--space-m);
     border-radius: var(--radius);
     border: 1px solid var(--notification-border);
     transition: var(--transition);
@@ -721,32 +774,58 @@ pre code {
     box-shadow: var(--shadow-l);
 }
 
+/* The time left, on the bottom border under the pointer */
+.toast::after {
+    content: '';
+    position: absolute;
+    inset: auto var(--radius) -1px;
+    height: 2px;
+    background: linear-gradient(var(--notification-border) 0 0) no-repeat 0 / var(--toast-left, 0) 100%;
+    opacity: 0;
+    transition: var(--transition);
+}
+
+/* A circle on the corner */
 .toast-close {
     position: absolute;
-    inset: calc(var(--space-s) / 2) calc(var(--space-s) / 2) auto auto;
-    width: 1rem;
-    height: 1rem;
+    inset: -0.5rem -0.5rem auto auto;
+    display: grid;
+    place-items: center;
+    width: 1.25rem;
+    height: 1.25rem;
     padding: 0;
-    line-height: 1;
     border: 0;
-    border-radius: var(--radius);
-    background: none;
-    color: var(--notification-border);
+    border-radius: 50%;
+    background: var(--notification-border);
+    color: var(--bg);
     cursor: pointer;
+    transition: var(--transition);
+}
+
+.toast-close::before { /* A larger target */
+    content: '';
+    position: absolute;
+    inset: -0.25rem;
+}
+
+.toast-close > .icon {
+    margin: 0;
+    font-size: 0.75rem;
+    stroke-width: 3.5;
 }
 
 @media (min-width: 769px) and (hover: hover) {
-    .toast:not(:hover, :focus-within) .toast-close { opacity: 0; }
-}
-
-.toast-close:hover,
-.toast-close:focus-visible {
-    color: inherit;
+    .toast:not(:hover, :focus-within) .toast-close {
+        opacity: 0;
+        transform: scale(0.5);
+    }
 }
 
 .toast:hover {
     background-image: var(--hover-image);
 }
+
+.toast:hover::after { opacity: 1; }
 
 /* Notification variants using CSS variables */
 .alert-primary,
@@ -825,22 +904,23 @@ pre code {
 
 .table {
     max-width: 100%;
-    border-collapse: collapse;
+    border-spacing: 0;
 }
 
+/* Rows have a height instead of padding: a button or a badge does not stretch them */
 .table th,
 .table td {
-    padding: var(--space-m);
+    height: calc(var(--control) + 0.75rem);
+    padding: 0.25rem var(--space-m);
     text-align: left;
     vertical-align: middle;
     border-bottom: 1px solid var(--border);
 }
 
 .table th {
-    font-size: max(0.75rem, 0.875em);
-    font-weight: 600;
-    line-height: 1lh; /* The table's line: the header is as tall as the rows */
-    color: var(--text);
+    font-size: max(0.75rem, 0.93em);
+    font-weight: 500;
+    color: var(--text-secondary);
     background: var(--bg-secondary);
 }
 
@@ -848,11 +928,19 @@ pre code {
     color: var(--text);
 }
 
+.table tbody tr:last-child td { border-bottom: 0; }
+
+/* Numbers: the first column stays left, the rest align right */
+.table-numbers :is(th, td):not(:first-child) {
+    text-align: right;
+    white-space: nowrap;
+}
+
 .table tr:hover {
     background: var(--bg-secondary);
 }
 
-.table img { vertical-align: middle; }
+.table :where(img) { vertical-align: middle; }
 .table :where(.btn, .badge) { white-space: nowrap; } /* A narrow table scrolls */
 
 /* === Tabs === */
@@ -864,9 +952,7 @@ pre code {
 
 /* Tab headers are buttons: reset the native look */
 .tab {
-    min-height: 44px;
     color: var(--text-secondary);
-    font: inherit;
     text-align: inherit;
     background: none;
     border: 0;
@@ -913,7 +999,7 @@ pre code {
     max-height: 90dvh;
     overflow: auto;
     margin: auto;
-    padding: var(--space-l);
+    padding: 1.25rem;
 }
 
 /* Scroll the dialog without shrinking cards and clipping their content. */
@@ -923,18 +1009,40 @@ pre code {
 [data-theme='dark'] .modal::backdrop { background: rgba(0, 0, 0, 0.7); }
 body:has(.modal[open]) { overflow: hidden; }
 
-/* === Spinner === */
-/* Fills the text line around it together with its margins. The font size is the ring size: 20 px in body text. */
+/* === Icon & Spinner === */
+/* An icon and a spinner fill the text line around them together with their margins, so one can replace the other.
+   The font size is their size: 20 px in body text. An image works too: className: 'icon' */
+.icon,
 .spinner {
     display: inline-block;
     flex-shrink: 0;
     width: 1em;
     height: 1em;
-    margin: 0.1em;
+    margin-block: 0.1em;
     vertical-align: top;
     font-size: calc(1lh / 1.2);
-    border: 0.15em solid var(--border);
-    border-top-color: var(--primary);
+}
+
+.icon {
+    object-fit: contain;
+    fill: currentColor; /* An SVG with colors of its own keeps them */
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.icon > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* Outlines have empty space around them: line the icon up with the section title */
+.sidebar-item > .icon:first-child { margin-left: -0.1em; }
+
+.spinner {
+    border: 0.15em solid color-mix(in srgb, currentColor 25%, transparent);
+    border-top-color: currentColor;
     border-radius: 50%;
     animation: spin 1s linear infinite;
 }
@@ -944,6 +1052,34 @@ body:has(.modal[open]) { overflow: hidden; }
         transform: rotate(360deg);
     }
 }
+
+/* === Progress === */
+.progress {
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 0.5rem;
+    overflow: hidden;
+    border: 0;
+    border-radius: 100vw;
+    background: color-mix(in srgb, currentColor 25%, transparent);
+}
+.progress::-webkit-progress-bar { background: none; }
+.progress::-webkit-progress-value { background: currentColor; }
+.progress::-moz-progress-bar { background: currentColor; }
+
+/* Drawn with color alone: keep it in forced colors and in print */
+.badge:where(:empty), .spinner, .progress {
+    forced-color-adjust: none; /* Firefox */
+    forced-color-adjust: preserve-parent-color; /* Chrome: without a type take the forced color of the text */
+    print-color-adjust: exact;
+}
+
+/* Types that color the drawing itself */
+.spinner-primary, .progress-primary, .btn-ghost.btn-primary { color: var(--primary); }
+.spinner-success, .progress-success, .btn-ghost.btn-success { color: var(--success); }
+.spinner-warning, .progress-warning, .btn-ghost.btn-warning { color: var(--warning); }
+.spinner-danger, .progress-danger, .btn-ghost.btn-danger { color: var(--danger); }
 
 /* ──────────────────────────────────────────
    Component-Specific Utilities
@@ -971,10 +1107,11 @@ body:has(.modal[open]) { overflow: hidden; }
     font-size: 0.75rem;
 }
 
-/* Compact table cell padding */
+/* Compact table rows */
 .table-compact th,
 .table-compact td {
-    padding: var(--space-s);
+    height: 2.25rem;
+    padding: 0.25rem var(--space-s);
 }
 
 /* Striped rows (even) */
@@ -1000,7 +1137,6 @@ body:has(.modal[open]) { overflow: hidden; }
     padding: calc(var(--space-s) / 2) var(--space-m);
 }
 :where(.nav-compact) .nav-brand,
-:where(.nav-compact) .nav-item,
 :where(.sidebar-compact) .sidebar-section,
 :where(.sidebar-compact) .sidebar-brand,
 :where(.sidebar-compact) .sidebar-title {
@@ -1008,11 +1144,7 @@ body:has(.modal[open]) { overflow: hidden; }
 }
 :where(.nav-compact) .nav-item,
 :where(.sidebar-compact) .sidebar-item {
-    font-size: 0.875rem;
-}
-
-:where(.sidebar-compact) .sidebar-item {
-    padding-block: 0.375rem;
+    min-height: calc(var(--control) - 0.25rem);
 }
 
 :where(.sidebar-compact) .sidebar-title {
@@ -1053,14 +1185,7 @@ body:has(.modal[open]) { overflow: hidden; }
         text-align: center;
     }
 
-    .nav-item, .sidebar-item {
-        display: flex;
-        align-items: center;
-        min-height: 44px;
-    }
-
     .nav-item {
-        font-size: 0.875rem;
         padding-inline: var(--space-s);
         white-space: normal;
         overflow-wrap: anywhere;
@@ -1089,6 +1214,7 @@ body:has(.modal[open]) { overflow: hidden; }
 
     .sidebar-brand {
         grid-column: 1 / -1;
+        justify-content: center;
         width: 100%;
         text-align: center;
     }
@@ -1115,10 +1241,16 @@ body:has(.modal[open]) { overflow: hidden; }
     }
 }
 
+/* Fingers need larger targets, and iOS zooms into fields below 16 px */
+@media (pointer: coarse) {
+    :root { --control: 2.75rem; }
+    .input, .select, .textarea { font-size: 1rem; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .toast, .spinner { animation: none; }
     .btn, .input, .select, .textarea, .tab, .accordion-title, .accordion-title::before,
-    .nav-item, .sidebar-item, .alert, .toast { transition: none; }
+    .nav-item, .sidebar-item, .alert, .toast, .toast::after, .toast-close { transition: none; }
 }
 
 /* === Print styles === */

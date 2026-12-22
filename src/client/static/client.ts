@@ -123,11 +123,16 @@ type UtilityClass =
     | 'shadow-l'
     // Component-Specific
     | 'accordion-compact'
+    | 'btn-ghost'
+    | 'btn-icon'
+    | 'icon'
+    | 'input-icon'
     | 'nav-compact'
     | 'sidebar-compact'
     | 'table-fit'
     | 'table-center'
     | 'table-right'
+    | 'table-numbers'
     | 'table-compact'
     | 'table-striped';
 
@@ -335,6 +340,11 @@ interface LayoutSpacing {
 
 interface LayoutOptions extends BaseOptions, LayoutSpacing {}
 
+/** Card options. A type paints a gradient of its color. */
+interface CardOptions extends LayoutOptions {
+    type?: NotificationType;
+}
+
 interface ModalOptions extends LayoutOptions {
     block?: boolean;
 }
@@ -523,6 +533,17 @@ interface AlertOptions extends BaseOptions {
     type?: AlertType;
 }
 
+/** Spinner options */
+interface SpinnerOptions extends BaseOptions {
+    type?: NotificationType;
+}
+
+/** Progress bar options */
+interface ProgressOptions extends BaseOptions {
+    type?: NotificationType;
+    max?: number; // 100 by default
+}
+
 /** Toast notification options */
 interface ToastOptions {
     type?: ToastType;
@@ -694,13 +715,18 @@ class ClientApp {
         return result;
     }
 
+    /** No type is the same as 'default': the plain look, no extra class */
+    private typeClass(name: string, type: NotificationType = 'default'): string {
+        return type === 'default' ? name : `${name} ${name}-${type}`;
+    }
+
     private createNavItem(text: string, options: NavItemOptions, mainClass: string): string {
-        const { active, type = 'default', ...baseOptions } = options;
+        const { active, type, ...baseOptions } = options;
         const item = this.normalizeOptions(baseOptions);
         this.processEvent(item, 'nav');
         if (!item.href) item.href = '#';
         if (active) item['aria-current'] = 'page';
-        const typeClass = type === 'default' ? mainClass : `${mainClass} ${mainClass}-${type}`;
+        const typeClass = this.typeClass(mainClass, type);
         const attrs = this.buildAttrs(item, active ? `${typeClass} active` : typeClass);
         return `<li><a${attrs}>${text}</a></li>`;
     }
@@ -1127,10 +1153,11 @@ class ClientApp {
     }
 
     /** Create a card container */
-    card(content: string, options: LayoutOptions = {}): string {
-        const normalizedOptions = this.normalizeLayout(options);
+    card(content: string, options: CardOptions = {}): string {
+        const { type, ...baseOptions } = options;
+        const normalizedOptions = this.normalizeLayout(baseOptions);
         this.processEvent(normalizedOptions, 'card');
-        const attrs = this.buildAttrs(normalizedOptions, 'card');
+        const attrs = this.buildAttrs(normalizedOptions, this.typeClass('card', type));
         return `<div${attrs}>${content}</div>`;
     }
 
@@ -1188,12 +1215,34 @@ class ClientApp {
         return `<img${attrs}>`;
     }
 
-    /** Create a spinner */
-    spinner(options?: BaseOptions): string {
-        const normalizedOptions = this.normalizeOptions(options);
+    /** Create an icon from an outline on a 24 x 24 field (see icons.ts) or a whole <svg> copied from any set.
+     *  Its size and color come from the text around it. */
+    icon(content: string, options: BaseOptions = {}): string {
+        const normalizedOptions = this.normalizeOptions({
+            ...(options['aria-label'] ? { role: 'img' } : { 'aria-hidden': true }), ...options,
+        });
+        this.processEvent(normalizedOptions, 'icon');
+        const attrs = this.buildAttrs(normalizedOptions, 'icon');
+        const svg = String(content).includes('<svg') ? content : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor">${content}</svg>`;
+        return `<span${attrs}>${svg}</span>`;
+    }
+
+    /** Create a spinner. Like an icon, it takes its size and color from the text around it. */
+    spinner(options: SpinnerOptions = {}): string {
+        const { type, ...baseOptions } = options;
+        const normalizedOptions = this.normalizeOptions(baseOptions);
         this.processEvent(normalizedOptions, 'spinner');
-        const attrs = this.buildAttrs(normalizedOptions, 'spinner');
+        const attrs = this.buildAttrs(normalizedOptions, this.typeClass('spinner', type));
         return `<span${attrs}></span>`;
+    }
+
+    /** Create a progress bar. Update it with setVal(id, '70'). */
+    progress(value: number, options: ProgressOptions = {}): string {
+        const { type, max = 100, ...baseOptions } = options;
+        const normalizedOptions = this.normalizeOptions({ ...baseOptions, max, value });
+        this.processEvent(normalizedOptions, 'progress');
+        const attrs = this.buildAttrs(normalizedOptions, this.typeClass('progress', type));
+        return `<progress${attrs}></progress>`;
     }
 
     /** Create a table */
@@ -1243,7 +1292,7 @@ class ClientApp {
         const { gap, tab, panel, activeIndex = 0, label = 'Tabs', onchange, ...base } = options;
         const group = this.normalizeLayout(base);
         const row = this.normalizeLayout({ gap, role: 'tablist', 'aria-label': label }, 'native');
-        const button = this.normalizeLayout({ padding: 's', ...tab }, 'native');
+        const button = this.normalizeLayout({ ...tab }, 'native');
         const area = this.normalizeLayout({ padding: 'm', ...panel });
         const index = Number.isInteger(activeIndex) ? Math.max(0, Math.min(activeIndex, items.length - 1)) : 0;
         const id = group.id ||= this.generateId('tabs');
@@ -1382,21 +1431,19 @@ class ClientApp {
 
     /** Create a badge */
     badge(text: string, options: BadgeOptions = {}): string {
-        const { type = 'default', ...baseOptions } = options;
+        const { type, ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions(baseOptions);
         this.processEvent(normalizedOptions, 'badge');
-        const mainClass = type === 'default' ? 'badge' : `badge badge-${type}`;
-        const attrs = this.buildAttrs(normalizedOptions, mainClass);
+        const attrs = this.buildAttrs(normalizedOptions, this.typeClass('badge', type));
         return `<span${attrs}>${text}</span>`;
     }
 
     /** Create a button */
     button(text: string, options: ButtonOptions = {}): string {
-        const { type = 'default', ...baseOptions } = options;
+        const { type, ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions({ ...baseOptions, attrs: { type: 'button', ...baseOptions.attrs } });
         this.processEvent(normalizedOptions, 'btn');
-        const mainClass = type === 'default' ? 'btn' : `btn btn-${type}`;
-        const attrs = this.buildAttrs(normalizedOptions, mainClass);
+        const attrs = this.buildAttrs(normalizedOptions, this.typeClass('btn', type));
         return `<button${attrs}>${text}</button>`;
     }
 
@@ -1499,11 +1546,10 @@ class ClientApp {
 
     /** Create an alert message */
     alert(content: string, options: AlertOptions = {}): string {
-        const { type = 'default', ...baseOptions } = options;
+        const { type, ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions(baseOptions);
         this.processEvent(normalizedOptions, 'alert');
-        const mainClass = `alert alert-${type}`;
-        const attrs = this.buildAttrs(normalizedOptions, mainClass);
+        const attrs = this.buildAttrs(normalizedOptions, this.typeClass('alert', type));
         return `<div${attrs}>${content}</div>`;
     }
 
@@ -1600,25 +1646,38 @@ class ClientApp {
     }
 
     toast(content: string, options: ToastOptions = {}): void {
-        const { type = 'default', duration = 5000 } = options;
+        const { type, duration = 5000 } = options;
         const toast = document.createElement('div');
-        toast.className = type === 'default' ? 'toast' : `toast toast-${type}`;
+        toast.className = this.typeClass('toast', type);
         const close = document.createElement('button');
         close.type = 'button';
         close.className = 'toast-close';
         close.setAttribute('aria-label', 'Dismiss');
-        close.textContent = '×';
+        close.innerHTML = this.icon('<path d="M6 6l12 12M18 6L6 18"/>');
         this.render(toast, content);
         toast.append(close);
         this.toastContainer.append(toast);
         let timer: number | undefined;
         const dismiss = () => {
-            clearTimeout(timer);
+            clearInterval(timer);
             if (document.activeElement === close) this.toastContainer.closest('dialog')?.focus({ preventScroll: true });
             toast.remove();
         };
         close.onclick = dismiss;
-        if (duration > 0 && Number.isFinite(duration)) timer = window.setTimeout(dismiss, duration);
+        if (!(duration > 0 && Number.isFinite(duration))) return;
+
+        // The time stops under the pointer, a line shows how much is left.
+        // Pointer events would get lost when a modal takes the toasts and gives them back.
+        // On touch screens :hover stays after a tap, so it does not count there.
+        let left = duration;
+        let last = performance.now();
+        timer = window.setInterval(() => {
+            const now = performance.now();
+            if (!matchMedia('(hover: hover)').matches || !toast.matches(':hover')) left -= now - last;
+            last = now;
+            toast.style.setProperty('--toast-left', `${left / duration * 100}%`);
+            if (left <= 0) dismiss();
+        }, 100);
     }
 
     // ========================================
@@ -1836,6 +1895,7 @@ export type {
     StylingOptions,
     ButtonOptions,
     CanvasOptions,
+    CardOptions,
     CheckboxOptions,
     CodeOptions,
     DropdownItem,
@@ -1854,11 +1914,13 @@ export type {
     NavItem,
     NavItemOptions,
     NavOptions,
+    ProgressOptions,
     RadioGroupOptions,
     SelectOption,
     SelectOptions,
     SidebarOptions,
     SidebarSection,
+    SpinnerOptions,
     TabItem,
     TabsOptions,
     TableOptions,
