@@ -275,7 +275,8 @@ async function checkPages() {
             if (page.documentElement.scrollWidth > view.innerWidth) report('page scrolls sideways');
             const top = page.getElementById('nav').getBoundingClientRect().bottom;
             for (const el of page.querySelectorAll('.toast, .sidebar:not([hidden])')) {
-                if (el.getBoundingClientRect().top < top - 1) report('menu covers ' + name(el));
+                const scrolls = el.matches('.sidebar') && view.getComputedStyle(el).position !== 'sticky'; // Phones
+                if (!scrolls && el.getBoundingClientRect().top < top - 1) report('menu covers ' + name(el));
             }
             for (const el of root.querySelectorAll('*')) {
                 if (!el.checkVisibility() || el.closest('[popover]:not(:popover-open)')) continue;

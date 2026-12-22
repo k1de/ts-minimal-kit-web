@@ -8,7 +8,6 @@ class ShowcaseApp extends ClientApp {
     readonly sound = createSound({ autoplayUnlock: true });
     private alertsItemType: NavItemType = 'danger';
 
-    private readonly mobile = matchMedia('(max-width: 768px)');
     private readonly variants = [
         { type: 'default', label: 'Default' },
         { type: 'primary', label: 'Primary' },
@@ -38,36 +37,19 @@ class ShowcaseApp extends ClientApp {
                     onclick: () => this.toggleTheme(),
                 }),
                 this.button('☰', {
-                    id: 'menu-toggle',
                     className,
                     'aria-label': 'Toggle navigation',
                     'aria-controls': 'nav sidebar',
-                    onclick: () => this.toggleMenus(),
+                    'aria-expanded': true,
+                    onclick: el => {
+                        this.toggleNav();
+                        this.toggleSidebar();
+                        el.ariaExpanded = String(!this.get('sidebar')!.hidden);
+                    },
                 }),
             ], { direction: 'col', className: ['fixed', 'bottom-l', 'right-l', 'opacity-50'], style: { width: 44 } }) +
             this.div('', { id: 'overlay-example' })
         );
-        const resetMenus = () => {
-            this.toggleNav(true);
-            this.setSidebarVisible(!this.mobile.matches);
-        };
-        this.mobile.addEventListener('change', resetMenus);
-        resetMenus();
-        this.on('sidebar', 'click', event => {
-            if (this.mobile.matches && event.target instanceof HTMLAnchorElement) this.setSidebarVisible(false);
-        });
-    }
-
-    private toggleMenus(): void {
-        const visible = Boolean(this.get('sidebar')!.hidden);
-        this.toggleNav(visible);
-        this.setSidebarVisible(visible);
-        if (visible && this.mobile.matches) window.scrollTo(0, 0);
-    }
-
-    private setSidebarVisible(visible: boolean): void {
-        this.toggleSidebar(visible);
-        this.get('menu-toggle')!.ariaExpanded = String(visible);
     }
 
     override onHashChange(hash: string): void {
@@ -77,7 +59,6 @@ class ShowcaseApp extends ClientApp {
         this.clear();
         this.pages[page].call(this);
         this.updateMenus(page);
-        if (this.mobile.matches) this.setSidebarVisible(false);
         this.get('main')!.scrollTop = 0;
         window.scrollTo(0, 0);
     }
