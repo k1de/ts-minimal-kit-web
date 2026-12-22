@@ -3,8 +3,8 @@
     "compilerOptions": {
         // File Layout
         "rootDir": "./src/client",
-        "outDir": "./public",
-        "tsBuildInfoFile": "./.tmp/client.tsbuildinfo",
+        "outDir": "./public/js",
+        "tsBuildInfoFile": "./public/js/.tsbuildinfo",
 
         // Environment Settings
         // lib and types are explicit so TS 5.x and 6+ agree (since TS 6, DOM includes DOM.Iterable
@@ -40,6 +40,7 @@
         "noUnusedLocals": true,
         "noUnusedParameters": true,
         "noImplicitReturns": true,
+        "noImplicitOverride": true,
         "noFallthroughCasesInSwitch": true,
 
         // Module System

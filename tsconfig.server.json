@@ -4,7 +4,7 @@
         // File Layout
         "rootDir": "./src/server",
         "outDir": "./dist",
-        "tsBuildInfoFile": "./.tmp/server.tsbuildinfo",
+        "tsBuildInfoFile": "./dist/.tsbuildinfo",
 
         // Environment Settings
         "lib": ["ESNext"],

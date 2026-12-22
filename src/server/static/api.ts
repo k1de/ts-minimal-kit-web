@@ -11,7 +11,12 @@ class BodyError extends Error {
     }
 }
 
-interface Route {
+interface RouteOptions {
+    /** Open the route to pages of other sites: answers CORS, lifts the CSRF check */
+    crossSite?: boolean;
+}
+
+interface Route extends RouteOptions {
     method: string;
     path: string;
     handler: Handler;
@@ -73,14 +78,12 @@ export class ApiRouter {
     private streams = new Set<ServerResponse>(); // Open SSE responses
     public limiter = new RateLimiter();
     public bodyLimit = 1024 * 1024;
-    /** Accept POST, PUT and DELETE that browsers send from other sites. Off against CSRF */
-    public allowCrossSite = false;
 
     /**
      * Add route
      */
-    private add(method: string, path: string, handler: Handler): void {
-        this.routes.push({ method, path, handler });
+    private add(method: string, path: string, handler: Handler, options?: RouteOptions): void {
+        this.routes.push({ ...options, method, path, handler });
     }
 
     /**
@@ -93,20 +96,20 @@ export class ApiRouter {
     /**
      * Route methods
      */
-    get(path: string, handler: Handler): void {
-        this.add('GET', path, handler);
+    get(path: string, handler: Handler, options?: RouteOptions): void {
+        this.add('GET', path, handler, options);
     }
 
-    post(path: string, handler: Handler): void {
-        this.add('POST', path, handler);
+    post(path: string, handler: Handler, options?: RouteOptions): void {
+        this.add('POST', path, handler, options);
     }
 
-    put(path: string, handler: Handler): void {
-        this.add('PUT', path, handler);
+    put(path: string, handler: Handler, options?: RouteOptions): void {
+        this.add('PUT', path, handler, options);
     }
 
-    delete(path: string, handler: Handler): void {
-        this.add('DELETE', path, handler);
+    delete(path: string, handler: Handler, options?: RouteOptions): void {
+        this.add('DELETE', path, handler, options);
     }
 
     options(path: string, handler: Handler): void {
@@ -289,39 +292,57 @@ export class ApiRouter {
     }
 
     /**
+     * Answer CORS for any site, unless a before hook has named one
+     */
+    private allowAnySite(res: ServerResponse): void {
+        if (!res.hasHeader('Access-Control-Allow-Origin')) res.setHeader('Access-Control-Allow-Origin', '*');
+    }
+
+    /**
      * Handle request
      */
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
         const method = req.method || 'GET';
-        const path = url.pathname;
-        if (!this.allowCrossSite && isCrossSiteWrite(req)) {
+        const find = (method: string) => this.routes.find((route) => route.method === method && route.path === url.pathname);
+        const route = find(method);
+
+        if (!route) {
+            // Preflight: a browser asks before sending JSON or custom headers to another site
+            const asked = method === 'OPTIONS' ? req.headers['access-control-request-method'] : undefined;
+            if (asked && find(asked)?.crossSite) {
+                this.allowAnySite(res);
+                res.writeHead(204, {
+                    'Access-Control-Allow-Methods': asked,
+                    'Access-Control-Allow-Headers': req.headers['access-control-request-headers'] ?? '',
+                });
+                res.end();
+                return;
+            }
+            this.json(res, { error: 'Not found' }, 404);
+            return;
+        }
+
+        if (route.crossSite) {
+            this.allowAnySite(res);
+        } else if (isCrossSiteWrite(req)) {
             this.json(res, { error: 'Cross-site request blocked' }, 403);
             return;
         }
 
-        // Find matching route
-        for (const route of this.routes) {
-            if (route.method === method && route.path === path) {
-                // Route found
-                try {
-                    await route.handler(req, res, url);
-                } catch (error) {
-                    // Response already underway: rethrow so the server logs the real error and aborts it
-                    if (res.headersSent) throw error;
-                    if (error instanceof BodyError) {
-                        this.json(res, { error: error.message }, error.status);
-                        return;
-                    }
-                    this.json(res, { error: 'INTERNAL SERVER ERROR' }, 500);
-                    if (process.env.DEBUG) {
-                        console.error('Route error:', error);
-                    }
-                }
+        try {
+            await route.handler(req, res, url);
+        } catch (error) {
+            // Response already underway: rethrow so the server logs the real error and aborts it
+            if (res.headersSent) throw error;
+            if (error instanceof BodyError) {
+                this.json(res, { error: error.message }, error.status);
                 return;
             }
+            this.json(res, { error: 'INTERNAL SERVER ERROR' }, 500);
+            if (process.env.DEBUG) {
+                console.error('Route error:', error);
+            }
         }
-        // Route not found
-        this.json(res, { error: 'Not found' }, 404)
     }
 }
 

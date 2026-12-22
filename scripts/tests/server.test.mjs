@@ -8,7 +8,7 @@ import { createServer, get as httpGet } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 import { ApiRouter } from '../../.tmp/test/server/static/api.js';
 import { getEncoding, varyWithEncoding } from '../../.tmp/test/server/static/compress.js';
 
@@ -18,11 +18,37 @@ function request(chunks, headers = {}) {
 
 function response() {
     return Object.assign(new EventEmitter(), {
-        writable: true, text: '',
-        writeHead(status) { this.statusCode = status; },
+        writable: true, text: '', headers: {},
+        setHeader(name, value) { this.headers[name] = value; },
+        getHeader(name) { return this.headers[name]; },
+        hasHeader(name) { return name in this.headers; },
+        writeHead(status, headers) { this.statusCode = status; Object.assign(this.headers, headers); },
         write(text) { this.text += text; },
         end(text = '') { this.text += text; this.writable = false; this.emit('close'); },
     });
+}
+
+const compiled = path => new URL('../../.tmp/test/server/' + path, import.meta.url);
+
+/** A real server process on a free port */
+async function launch(t, file, ...flags) {
+    const port = await new Promise(done => {
+        const probe = createServer().listen(0, '127.0.0.1', () => {
+            const { port } = probe.address();
+            probe.close(() => done(port));
+        });
+    });
+    const server = spawn(process.execPath, [file, '--port', String(port), '--host', '127.0.0.1', ...flags], { stdio: 'ignore' });
+    const stop = () => server.exitCode ?? new Promise(done => server.once('exit', done).kill());
+    t.after(() => server.kill('SIGKILL'));
+    const get = (path, host = '127.0.0.1:' + port) => new Promise((done, fail) => {
+        httpGet({ host: '127.0.0.1', port, path, headers: { host } }, res => {
+            let body = '';
+            res.on('data', chunk => body += chunk).on('end', () => done([res.statusCode, body]));
+        }).on('error', fail);
+    });
+    for (let i = 0; i < 50 && !(await get('/').catch(() => null)); i++) await new Promise(done => setTimeout(done, 100));
+    return { get, stop, port, url: 'http://127.0.0.1:' + port };
 }
 
 test('invalid request JSON is 400, large bodies 413, handler errors 500', async () => {
@@ -48,28 +74,80 @@ test('invalid request JSON is 400, large bodies 413, handler errors 500', async 
     assert.equal(await api.parseBody(request(['123456789']), 9), 123456789);
 });
 
-test('writes that browsers send from other sites are 403 unless allowed', async () => {
+test('every method: a write from another site needs a crossSite route', async () => {
     const api = new ApiRouter();
-    api.post('/save', (_req, res) => api.json(res, { ok: true }));
-    api.get('/read', (_req, res) => api.json(res, { ok: true }));
-    const status = async (method, path, headers = {}) => {
+    const methods = ['GET', 'POST', 'PUT', 'DELETE'];
+    for (const method of methods) {
+        const add = api[method.toLowerCase()].bind(api);
+        add('/own', (_req, res) => api.json(res, { method }));
+        add('/open', (_req, res) => api.json(res, { method }), { crossSite: true });
+    }
+    const send = async (method, path, headers = {}, hook = {}) => {
         const req = Object.assign(request([], { host: 'app.test', ...headers }), { method });
-        const res = response();
+        const res = Object.assign(response(), { headers: { ...hook } });
         await api.handle(req, res, new URL('http://app.test/' + path));
-        return res.statusCode;
+        return res;
     };
-    assert.equal(await status('POST', 'save', { 'sec-fetch-site': 'cross-site' }), 403);
-    assert.equal(await status('POST', 'save', { 'sec-fetch-site': 'same-origin' }), 200);
-    assert.equal(await status('POST', 'save', { 'sec-fetch-site': 'same-site' }), 200);
-    assert.equal(await status('POST', 'save', { origin: 'https://evil.test' }), 403); // Browsers without Fetch Metadata
-    assert.equal(await status('POST', 'save', { origin: 'null' }), 403);
-    assert.equal(await status('POST', 'save', { origin: 'http://app.test' }), 200);
-    assert.equal(await status('POST', 'save', { origin: 'https://app.test', host: 'app.test:443' }), 200); // Default ports
-    assert.equal(await status('POST', 'save', { origin: 'http://App.test', host: 'APP.TEST:80' }), 200);
-    assert.equal(await status('POST', 'save'), 200); // curl, server-to-server
-    assert.equal(await status('GET', 'read', { 'sec-fetch-site': 'cross-site' }), 200);
-    api.allowCrossSite = true;
-    assert.equal(await status('POST', 'save', { 'sec-fetch-site': 'cross-site' }), 200);
+    const cors = 'Access-Control-Allow-Origin';
+    const partner = { [cors]: 'https://partner.test' }; // Named by a before hook
+    for (const method of methods) {
+        for (const [foreign, headers] of [
+            [false, {}], // curl, server-to-server
+            [false, { 'sec-fetch-site': 'same-origin' }],
+            [false, { 'sec-fetch-site': 'same-site' }],
+            [true, { 'sec-fetch-site': 'cross-site' }],
+            [false, { origin: 'http://app.test' }], // Browsers without Fetch Metadata
+            [false, { origin: 'https://app.test', host: 'app.test:443' }], // Default ports
+            [false, { origin: 'http://App.test', host: 'APP.TEST:80' }],
+            [true, { origin: 'https://evil.test' }],
+            [true, { origin: 'null' }],
+        ]) {
+            const own = await send(method, 'own', headers);
+            assert.equal(own.statusCode, foreign && method !== 'GET' ? 403 : 200, method + JSON.stringify(headers));
+            assert.equal(own.headers[cors], undefined);
+            const open = await send(method, 'open', headers);
+            assert.deepEqual([open.statusCode, open.headers[cors], JSON.parse(open.text)], [200, '*', { method }]);
+        }
+        assert.equal((await send(method, 'open', {}, partner)).headers[cors], partner[cors]);
+
+        const asked = { 'access-control-request-method': method, 'access-control-request-headers': 'content-type' };
+        const preflight = await send('OPTIONS', 'open', asked);
+        assert.equal(preflight.statusCode, 204);
+        assert.deepEqual(preflight.headers, {
+            [cors]: '*', 'Access-Control-Allow-Methods': method, 'Access-Control-Allow-Headers': 'content-type',
+        });
+        assert.equal((await send('OPTIONS', 'open', asked, partner)).headers[cors], partner[cors]);
+        assert.equal((await send('OPTIONS', 'own', asked)).statusCode, 404);
+        assert.equal((await send(method, 'missing')).statusCode, 404);
+    }
+    assert.equal((await send('OPTIONS', 'open')).statusCode, 404);
+});
+
+test('request helpers', t => {
+    const api = new ApiRouter();
+    const auth = authorization => request([], { authorization });
+    const basic = text => auth('Basic ' + Buffer.from(text).toString('base64'));
+    assert.deepEqual(api.basicAuth(basic('имя:a:b')), { user: 'имя', password: 'a:b' });
+    assert.deepEqual(api.basicAuth(basic('user')), { user: 'user', password: '' });
+    assert.equal(api.bearerAuth(auth('Bearer token')), 'token');
+    for (const value of [undefined, '', 'Digest x']) assert.deepEqual([api.basicAuth(auth(value)), api.bearerAuth(auth(value))], [null, null]);
+
+    const denied = response();
+    api.unauthorized(denied, 'Admin');
+    assert.deepEqual([denied.statusCode, denied.headers['WWW-Authenticate']], [401, 'Basic realm="Admin"']);
+
+    const res = response();
+    assert.deepEqual({ ...api.requireQuery(res, new URL('http://a/?a=1&b=2&c=3'), 'a', 'b') }, { a: '1', b: '2' });
+    assert.equal(api.requireQuery(res, new URL('http://a/?a=1&b='), 'a', 'b', 'c'), null);
+    assert.deepEqual([res.statusCode, JSON.parse(res.text)], [400, { error: 'b, c required' }]);
+
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+    const check = key => api.limiter.check(key, 2, 1000);
+    assert.deepEqual([check('a'), check('a'), check('a'), check('b')], [true, true, false, true]);
+    api.limiter.reset('a');
+    assert.deepEqual([check('a'), check('a'), check('a')], [true, true, false]);
+    t.mock.timers.tick(1000);
+    assert.equal(check('a'), true);
 });
 
 test('static files: allowed hosts on loopback, hidden files and symlinks out of public', async t => {
@@ -83,27 +161,13 @@ test('static files: allowed hosts on loopback, hidden files and symlinks out of 
     writeFileSync(join(dir, 'public/.well-known/security.txt'), 'contact');
     writeFileSync(join(dir, 'public/sub/page.txt'), 'page');
     writeFileSync(join(dir, 'outside/secret.txt'), 'secret');
+    writeFileSync(join(dir, 'outside/.env'), 'secret');
     link(join(dir, 'outside'), join(dir, 'public/linked'));
     link(join(dir, 'public/sub'), join(dir, 'public/alias'));
 
-    const port = await new Promise(done => {
-        const probe = createServer().listen(0, '127.0.0.1', () => {
-            const { port } = probe.address();
-            probe.close(() => done(port));
-        });
-    });
-    const app = fileURLToPath(new URL('../../.tmp/test/server/app.js', import.meta.url));
-    const server = spawn(process.execPath, [app, '--port', String(port), '--host', '127.0.0.1',
-        '--public', join(dir, 'public'), '--allowed-hosts', 'App.test'], { stdio: 'ignore' });
-    t.after(() => { server.kill(); rmSync(dir, { force: true, recursive: true }); });
-
-    const get = (path, host = '127.0.0.1:' + port) => new Promise((done, fail) => {
-        httpGet({ host: '127.0.0.1', port, path, headers: { host } }, res => {
-            let body = '';
-            res.on('data', chunk => body += chunk).on('end', () => done([res.statusCode, body]));
-        }).on('error', fail);
-    });
-    for (let i = 0; i < 50 && !(await get('/').catch(() => null)); i++) await new Promise(done => setTimeout(done, 100));
+    const start = (...flags) => launch(t, fileURLToPath(compiled('app.js')), '--public', join(dir, 'public'), ...flags);
+    t.after(() => rmSync(dir, { force: true, recursive: true }));
+    const { get, port } = await start('--allowed-hosts', 'App.test');
 
     assert.deepEqual(await get('/'), [200, 'home']);
     assert.deepEqual(await get('/', 'localhost:' + port), [200, 'home']);
@@ -112,9 +176,83 @@ test('static files: allowed hosts on loopback, hidden files and symlinks out of 
     assert.equal((await get('/api/health', 'evil.test'))[0], 403);
     assert.equal((await get('/.env'))[0], 404);
     assert.deepEqual(await get('/.well-known/security.txt'), [200, 'contact']);
-    assert.equal((await get('/linked/secret.txt'))[0], 404);
-    assert.equal((await get('/conf/key.txt'))[0], 404);
     assert.deepEqual(await get('/alias/page.txt'), [200, 'page']);
+    for (const path of [
+        '/linked/secret.txt', '/conf/key.txt', '/.private/key.txt', '/sub/../.env', '/%2eenv', '/.ENV', '//.env',
+        '/../outside/secret.txt', '/%2e%2e/outside/secret.txt', '/..%2foutside/secret.txt', '/..\\outside\\secret.txt',
+        '/sub/../../outside/secret.txt', '/linked%2fsecret.txt', '/sub/%00', '/%',
+    ]) {
+        const [status, body] = await get(path);
+        assert.ok(status >= 400 && !body.includes('secret'), path + ' → ' + status);
+    }
+
+    const open = await start('--follow-symlinks');
+    assert.deepEqual(await open.get('/linked/secret.txt'), [200, 'secret']);
+    assert.equal((await open.get('/linked/.env'))[0], 404);
+    assert.equal((await open.get('/conf/key.txt'))[0], 404);
+});
+
+test('requests end to end: static files, routes, hooks, errors, streams and shutdown', async t => {
+    const dir = mkdtempSync(join(tmpdir(), 'kit-server-'));
+    t.after(() => rmSync(dir, { force: true, recursive: true }));
+    mkdirSync(join(dir, 'public/docs'), { recursive: true });
+    for (const [file, text] of Object.entries({
+        'index.html': 'home', 'docs/index.html': 'docs', 'a b.txt': 'Привет', 'PHOTO.JPG': 'jpg', 'data.bin': 'bin', 'apix.html': 'page',
+    })) writeFileSync(join(dir, 'public', file), text);
+    writeFileSync(join(dir, 'app.mjs'), `
+        import { hooks } from ${JSON.stringify(compiled('static/server.js').href)};
+        import { api } from ${JSON.stringify(compiled('static/api.js').href)};
+        const seen = [];
+        hooks.before.push((_req, res, url) => {
+            if (url.pathname === '/ping') res.end('pong');
+            if (url.pathname.startsWith('/old/')) url.pathname = url.pathname.slice(4);
+            if (url.pathname.endsWith('/hook-error')) throw new Error('hook');
+        });
+        hooks.after.push(() => { throw new Error('ignored'); }, (_req, res, url) => { seen.push(url.pathname + ' ' + res.statusCode); });
+        api.get('/api/seen', (_req, res) => api.json(res, seen.slice(-1)));
+        api.get('/apiv2', (_req, res) => api.json(res, { v: 2 }));
+        api.post('/api/echo', async (req, res) => api.jsonZip(req, res, await api.parseBody(req), 201, { 'X-Kit': '1' }));
+        api.options('/api/echo', (_req, res) => api.json(res, { own: true }));
+        api.get('/api/error', () => { throw new Error('route'); });
+        api.get('/api/late', (_req, res) => { res.write('part'); throw new Error('late'); });
+        api.get('/api/note', (_req, res) => { const stream = api.sse(res); stream.send('note', { a: 1 }); stream.heartbeat(); stream.close(); });
+        api.get('/api/open', (_req, res) => { api.sse(res).heartbeat(); });
+    `);
+    const { url, stop } = await launch(t, join(dir, 'app.mjs'), '--public', join(dir, 'public'));
+    const failure = '{"error":"INTERNAL SERVER ERROR"}';
+    for (const [path, status, type, body, options] of [
+        ['/', 200, 'text/html', 'home'],
+        ['/docs/', 200, 'text/html', 'docs'],
+        ['/a%20b.txt', 200, 'text/plain; charset=utf-8', 'Привет'],
+        ['/PHOTO.JPG', 200, 'image/jpeg', 'jpg'],
+        ['/data.bin', 200, 'application/octet-stream', 'bin'],
+        ['/apix.html', 200, 'text/html', 'page'],
+        ['/missing', 404, 'text/plain', '404 Not Found'],
+        ['/api/missing', 404, 'application/json', '{"error":"Not found"}'],
+        ['/apiv2', 200, 'application/json', '{"v":2}'],
+        ['/ping', 200, null, 'pong'],
+        ['/old/apiv2', 200, 'application/json', '{"v":2}'],
+        ['/hook-error', 500, 'text/plain', '500 Internal Server Error'],
+        ['/api/hook-error', 500, 'application/json', failure],
+        ['/api/error', 500, 'application/json', failure],
+        ['/api/seen', 200, 'application/json', '["/api/error 500"]'],
+        ['/api/echo', 201, 'application/json', '{"a":"я"}', { method: 'POST', body: '{"a":"я"}' }],
+        ['/api/echo', 400, 'application/json', '{"error":"Invalid JSON"}', { method: 'POST', body: '{' }],
+        ['/api/echo', 413, 'application/json', '{"error":"Request body too large"}', { method: 'POST', body: 'x'.repeat(1024 * 1024 + 1) }],
+        ['/api/echo', 200, 'application/json', '{"own":true}', { method: 'OPTIONS' }],
+        ['/api/note', 200, 'text/event-stream', 'event: note\ndata: {"a":1}\n\n:heartbeat\n\n'],
+    ]) {
+        const res = await fetch(url + path, options);
+        assert.deepEqual([path, res.status, res.headers.get('content-type'), await res.text()], [path, status, type, body]);
+    }
+    for (const [path, encoding, vary] of [['/', 'br', 'Accept-Encoding'], ['/a%20b.txt', 'br', 'Accept-Encoding'], ['/PHOTO.JPG', null, null]]) {
+        const { headers } = await fetch(url + path, { headers: { 'accept-encoding': 'br' } });
+        assert.deepEqual([headers.get('content-encoding'), headers.get('vary')], [encoding, vary], path);
+    }
+    await assert.rejects(fetch(url + '/api/late').then(res => res.text())); // Aborted, not a cut-off success
+    const stream = await fetch(url + '/api/open');
+    assert.equal(await stop(), 0, 'An open stream must not block shutdown');
+    await assert.rejects(stream.text());
 });
 
 test('compression honors q, case, explicit exclusion, wildcard and Vary', () => {
@@ -130,22 +268,17 @@ test('compression honors q, case, explicit exclusion, wildcard and Vary', () => 
 
 test('JSON and compressed JSON share payloads and keep Vary from hooks', async () => {
     const api = new ApiRouter();
-    const req = request([], { 'accept-encoding': 'gzip' });
-    for (const data of [{ message: 'Привет' }, [1, 2], '{"ok":false}']) {
-        const plain = response();
-        api.json(plain, data);
-        assert.deepEqual(JSON.parse(plain.text), typeof data === 'string' ? { ok: false } : data);
-        const zipped = {
-            getHeader: name => name === 'Vary' ? 'Origin' : undefined,
-            writeHead(status, headers) {
-                assert.equal(status, 201);
-                assert.equal(headers['Content-Encoding'], 'gzip');
-                assert.equal(headers.Vary, 'Origin, User-Agent, Accept-Encoding');
-            },
-            end(body) { this.body = body; },
-        };
-        await api.jsonZip(req, zipped, data, 201, { vary: 'User-Agent' });
-        assert.equal(gunzipSync(zipped.body).toString(), plain.text);
+    for (const [encoding, decompress] of Object.entries({ br: brotliDecompressSync, gzip: gunzipSync, deflate: inflateSync })) {
+        const req = request([], { 'accept-encoding': encoding });
+        for (const data of [{ message: 'Привет' }, [1, 2], '{"ok":false}']) {
+            const plain = response();
+            api.json(plain, data);
+            assert.deepEqual(JSON.parse(plain.text), typeof data === 'string' ? { ok: false } : data);
+            const zipped = Object.assign(response(), { headers: { Vary: 'Origin' }, end(body) { this.body = body; } });
+            await api.jsonZip(req, zipped, data, 201, { vary: 'User-Agent' });
+            assert.deepEqual([zipped.statusCode, zipped.headers['Content-Encoding'], zipped.headers.Vary], [201, encoding, 'Origin, User-Agent, Accept-Encoding']);
+            assert.equal(decompress(zipped.body).toString(), plain.text);
+        }
     }
 });
 

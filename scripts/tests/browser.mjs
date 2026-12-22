@@ -1,11 +1,13 @@
-// Run after building SHOWCASE. Use a disposable profile even when Chrome is already running.
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+// Run after building SHOWCASE. The kit's own server serves the demo, Chrome opens it with a disposable profile.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
-function check() {
+/** Behavior of single components, in the demo page itself */
+async function checkComponents() {
     const app = window.showcaseApp;
     const get = id => document.getElementById(id);
     const assert = (ok, message) => { if (!ok) throw new Error(message); };
@@ -178,19 +180,47 @@ function check() {
     assert(digit.offsetWidth === digit.offsetHeight && digit.offsetHeight > 0, 'Single-digit badge stretched');
     assert(status.offsetWidth > digit.offsetWidth && status.offsetHeight === digit.offsetHeight, 'Badge label clipped');
 
+    // Labels stay on one line inside their padding: a narrow table scrolls, a tight row takes the space from its text
+    const whole = el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const css = getComputedStyle(el);
+        const room = el.clientWidth ? el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) + 1 : Infinity;
+        return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size === 1
+            && range.getBoundingClientRect().width <= room;
+    };
+    const badge = app.badge('In progress');
+    const button = app.button('Load more');
+    const row = { className: 'flex-nowrap', gap: 's' };
+    for (const [name, html] of Object.entries({
+        table: app.table([[badge, button, app.link('Documentation', { href: '#' })]]),
+        row: app.flex([app.text('Some long description'), badge, button], row),
+        'equal buttons': app.flex(['Go', 'Download'].map(text => app.button(text, { className: 'flex-1' })), row),
+        'dropdown row': app.flex([app.text('Some long description'), app.dropdown('Options', [])], row),
+    })) {
+        app.html(app.div(html, { id: 'labels', style: { width: name === 'row' ? 280 : 170 } }));
+        for (const el of get('labels').querySelectorAll('.badge, .btn, a')) assert(whole(el), name + ' broke ' + el.textContent);
+    }
+
+    app.html(app.table([[app.badge('Active')], ['Text']], { id: 'rows' }) + app.alert(app.div('Text'), { id: 'alert', type: 'danger' }));
+    const [withBadge, withText] = get('rows-table').rows;
+    assert(withBadge.offsetHeight === withText.offsetHeight, 'Badge stretched the table row');
+    assert(getComputedStyle(get('alert').firstChild).color === getComputedStyle(get('alert')).color, 'Markup lost the alert color');
+
     const section = document.querySelector('.sidebar-section');
     const start = el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft);
     assert(start(section.querySelector('.sidebar-title')) === start(section.querySelector('.sidebar-item')), 'Sidebar alignment');
 
     app.onHashChange('utilities');
-    const css = get('utils-css-content').querySelector('code.language-css');
-    assert(css?.textContent === get('utils.css').textContent, 'Utility source lost markup');
+    while (get('utils-css-spinner')) await new Promise(requestAnimationFrame);
+    const source = get('utils-css-content').querySelector('code.language-css');
+    assert(source.textContent === await (await fetch('utils.css')).text(), 'Utility source lost markup');
 
     app.onHashChange('layouts');
     document.documentElement.style.fontSize = '32px';
     const large = document.querySelector('[data-gap="l"]');
     const gap = get('gap');
-    const source = get('source').querySelector('code');
+    const snippet = get('source').querySelector('code');
     large.click();
     assert(gap.valueAsNumber === parseFloat(getComputedStyle(get('preview-card')).rowGap), 'Gap slider');
     assert(gap.getAttribute('aria-valuetext') === '48 px' && gap.labels[0].textContent === 'Gap · 48 px', 'Gap label');
@@ -201,42 +231,142 @@ function check() {
         assert(document.activeElement === input, 'Slider lost focus');
     };
     slide(get('padding'), 14.5);
-    assert(large.ariaPressed === 'true' && source.textContent.includes("gap: 'l', padding: 14.5"), 'Keep preset');
+    assert(large.ariaPressed === 'true' && snippet.textContent.includes("gap: 'l', padding: 14.5"), 'Keep preset');
     slide(gap, 11.5);
-    assert(large.ariaPressed === 'false' && source.textContent.includes('gap: 11.5, padding: 14.5'), 'Custom gap');
+    assert(large.ariaPressed === 'false' && snippet.textContent.includes('gap: 11.5, padding: 14.5'), 'Custom gap');
     assert(getComputedStyle(get('preview-card')).rowGap === '11.5px', 'Gap preview');
 
     let hits = 0;
-    const count = () => hits++;
-    app.nav({ items: [{ text: app.checkbox({ label: 'Auto', id: 'auto', onchange: count }) }] });
-    app.toast(app.button('Retry', { id: 'retry', onclick: count }), { duration: 0 });
-    get('auto-input').click();
+    app.toast(app.button('Retry', { id: 'retry', onclick: () => hits++ }), { duration: 0 });
     get('retry').click();
-    assert(hits === 2, 'Markup in a menu item or toast lost its handlers');
+    assert(hits === 1, 'Markup in a toast lost its handlers');
     get('retry').closest('.toast').remove();
 
     app.toggleSidebar(true);
-    for (const rule of get('styles.css').sheet.cssRules) {
+    for (const rule of [...document.styleSheets].flatMap(sheet => [...sheet.cssRules])) {
         if (rule.media?.mediaText === 'print') rule.media.mediaText = 'all';
     }
     assert(get('main').offsetWidth === get('app').clientWidth && !get('sidebar').offsetWidth, 'Print layout');
 }
 
+/** Rules for every demo page at three widths in both themes, then after a click on every button */
+async function checkPages() {
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const problems = new Set();
+    let views = 0;
+    let clicks = 0;
+    for (const width of [1280, 768, 360]) {
+        Object.assign(frame.style, { width: width + 'px', height: '800px', border: 0 });
+        frame.src = '/?' + width;
+        await new Promise(resolve => { frame.onload = resolve; });
+        const view = frame.contentWindow;
+        const { document: page, showcaseApp: app } = view;
+        let where = '';
+        const report = message => problems.add(`${where}: ${message}`);
+        for (const level of ['warn', 'error']) view.console[level] = (...args) => report(args.join(' '));
+        view.addEventListener('error', event => report(event.message));
+        view.addEventListener('unhandledrejection', event => report(event.reason));
+
+        const name = el => `<${el.tagName.toLowerCase()}${el.id && '#' + el.id}${el.className && '.' + [...el.classList].join('.')}> ${el.textContent.trim().slice(0, 30)}`;
+        const inspect = root => {
+            const ids = new Set();
+            for (const { id } of page.querySelectorAll('[id]')) ids.size === ids.add(id).size && report('id repeats: ' + id);
+            if (page.querySelector('[data-kit-bind]')) report('markup without its handlers');
+            if (page.documentElement.scrollWidth > view.innerWidth) report('page scrolls sideways');
+            const top = page.getElementById('nav').getBoundingClientRect().bottom;
+            for (const el of page.querySelectorAll('.toast, .sidebar:not([hidden])')) {
+                if (el.getBoundingClientRect().top < top - 1) report('menu covers ' + name(el));
+            }
+            for (const el of root.querySelectorAll('*')) {
+                if (!el.checkVisibility() || el.closest('[popover]:not(:popover-open)')) continue;
+                for (const key of ['for', 'aria-controls', 'aria-labelledby', 'aria-describedby']) {
+                    for (const id of (el.getAttribute(key) ?? '').split(' ')) if (id && !ids.has(id)) report(`${key} points to missing ${id}`);
+                }
+                if (el.matches('button, a, input, select, textarea') && !(el.textContent.trim() || el.ariaLabel || el.title || el.labels?.length)) {
+                    report('no accessible name: ' + name(el));
+                }
+                // Content stays inside its card unless something scrolls or it is placed on purpose
+                let box = el.parentElement;
+                while (box !== root && !box.matches('.card') && view.getComputedStyle(box).overflowX === 'visible') box = box.parentElement;
+                const [inner, outer] = [el, box].map(item => item.getBoundingClientRect());
+                if (view.getComputedStyle(box).overflowX === 'visible' && view.getComputedStyle(el).position === 'static'
+                    && (inner.right > outer.right + 1 || inner.left < outer.left - 1)) report('sticks out: ' + name(el));
+            }
+            const texts = page.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            while (texts.nextNode()) {
+                const node = texts.currentNode;
+                if (!node.parentElement.checkVisibility() || node.parentElement.closest('pre, code, script')) continue;
+                if (/undefined|null|NaN|\[object/.test(node.data)) report('leaked value: ' + node.data);
+                for (const { index, 0: word } of node.data.matchAll(/\S+/g)) {
+                    const range = page.createRange();
+                    range.setStart(node, index);
+                    range.setEnd(node, index + word.length);
+                    if (range.getBoundingClientRect().height > 1.9 * parseFloat(view.getComputedStyle(node.parentElement).fontSize)
+                        && new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size > 1) report('word broken: ' + word);
+                }
+            }
+        };
+        const frames = async () => { for (let i = 0; i < 2; i++) await new Promise(view.requestAnimationFrame); };
+        for (const theme of ['light', 'dark']) {
+            app.toggleTheme(theme);
+            for (const hash of Object.keys(app.pages)) {
+                where = `${hash} ${width}px ${theme}`;
+                view.location.hash = hash;
+                await frames();
+                inspect(page.body);
+                views++;
+                if (theme === 'dark') continue;
+                for (const button of page.querySelectorAll('#main button:enabled')) {
+                    if (!button.isConnected) continue;
+                    where = `${hash} ${width}px, click on ${button.textContent.trim()}`;
+                    button.click();
+                    clicks++;
+                    await frames();
+                    inspect(page.querySelector('dialog[open]') ?? page.body);
+                    app.closeModal();
+                }
+                if (view.location.hash !== '#' + hash) view.location.hash = hash;
+            }
+        }
+    }
+    if (problems.size) throw new Error([...problems].join('\n'));
+    return `Browser checks passed: ${views} page views, ${clicks} clicks`;
+}
+
+const port = await new Promise(resolve => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+        const { port } = probe.address();
+        probe.close(() => resolve(port));
+    });
+});
+const showcase = fileURLToPath(new URL('../../.tmp/showcase', import.meta.url));
+process.argv.push('--host', '127.0.0.1', '--port', String(port), '--public', showcase);
+const { api, hooks } = await import('../../dist/app.js');
+hooks.before.push((_req, res, url) => {
+    if (url.pathname !== '/check') return;
+    const run = `(${checkComponents})().then(${checkPages}).catch(error => String(error?.stack ?? error))
+        .then(result => fetch('/api/result', { method: 'POST', body: JSON.stringify(result) }));`;
+    res.end(readFileSync(join(showcase, 'index.html'), 'utf8').replace('</body>', () => `<script type="module">${run}</script></body>`));
+});
+const result = new Promise(resolve => api.post('/api/result', async (req, res) => {
+    api.json(res, {});
+    resolve(await api.parseBody(req));
+}));
+
 const chrome = process.env.CHROME || (process.platform === 'darwin'
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
-const html = readFileSync(new URL('../../.tmp/showcase/offline.html', import.meta.url), 'utf8');
-const dir = mkdtempSync(join(tmpdir(), 'kit-browser-'));
-try {
-    const file = join(dir, 'test.html');
-    const run = `try { (${check})(); document.title = 'PASS'; } catch (error) { document.title = 'FAIL ' + error.message; }`;
-    writeFileSync(file, html.replace('</body>', () => `<script type="module">${run}</script></body>`));
-    const result = execFileSync(chrome, [
-        '--headless=new', '--disable-background-networking', '--no-first-run', '--mute-audio', '--window-size=1024,720',
-        '--user-data-dir=' + join(dir, 'profile'), '--dump-dom', pathToFileURL(file).href,
-    ], { encoding: 'utf8', stdio: 'pipe', timeout: 30000 });
-    const title = result.match(/<title>(.*?)<\/title>/)?.[1];
-    if (title !== 'PASS') throw new Error(title || 'Browser checks did not run');
-    console.log('Browser checks passed');
-} finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
-}
+const profile = mkdtempSync(join(tmpdir(), 'kit-browser-'));
+const browser = spawn(chrome, [
+    '--headless=new', '--disable-background-networking', '--no-first-run', '--mute-audio', '--window-size=1024,720',
+    '--user-data-dir=' + profile, `http://127.0.0.1:${port}/check`,
+], { stdio: 'ignore' });
+const closed = new Promise(resolve => browser.once('close', resolve).once('error', resolve));
+const outcome = await Promise.race([
+    result, closed.then(() => 'Chrome did not run, set CHROME to its path'),
+    new Promise(resolve => setTimeout(resolve, 60000, 'Browser checks timed out')),
+]);
+browser.kill();
+await closed;
+rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+console.log(outcome);
+process.exit(outcome.startsWith('Browser checks passed') ? 0 : 1);

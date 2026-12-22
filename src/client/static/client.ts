@@ -566,7 +566,6 @@ class ClientApp {
     private elementIdCounter = 0;
     private navInitialized = false;
     private sidebarInitialized = false;
-    private navObserver?: ResizeObserver;
 
     // ========================================
     // CONSTRUCTOR & LIFECYCLE
@@ -580,6 +579,11 @@ class ClientApp {
         this.overlayContainer = this.get('overlay')!;
         this.sidebarContainer = this.get('sidebar')!;
         this.toastContainer = this.get('toast')!;
+
+        // Sticky menus and toasts start below the nav: CSS follows its height, 0 while hidden
+        if (this.navContainer) new ResizeObserver(([entry]) => {
+            document.documentElement.style.setProperty('--nav-height', entry.borderBoxSize[0].blockSize + 'px');
+        }).observe(this.navContainer, { box: 'border-box' });
 
         // Ensures child classes initialize before start
         queueMicrotask(() => this.init());
@@ -610,20 +614,25 @@ class ClientApp {
     // PRIVATE UTILITIES
     // ========================================
 
-    /** A marker belongs to this render, even when ids are reused. Discard unused markup after this turn. */
+    /** A marker belongs to this render, even when ids are reused */
     private prepare(options: StylingOptions & { [bindingKey]?: string }, bind: Binding): void {
         const marker = options[bindingKey] ??= String(++this.bindingCounter);
-        if (!this.bindings.size) queueMicrotask(() => this.bindings.clear());
+        // The kit binds on insertion. When the task ends, bind markup assigned directly and drop the unused
+        if (!this.bindings.size) setTimeout(() => {
+            this.bind(document);
+            this.bindings.clear();
+        });
         const list = this.bindings.get(marker) ?? [];
         list.push(bind);
         this.bindings.set(marker, list);
     }
 
-    /** Bind a freshly inserted fragment. The kit's insertion helpers call this automatically. */
+    /** Attach handlers at once. Only needed for markup you insert yourself outside the document. */
     bind(root: ParentNode): void {
         for (const el of root.querySelectorAll<HTMLElement>('[data-kit-bind]')) {
             const bindings = this.bindings.get(el.dataset.kitBind!);
             delete el.dataset.kitBind;
+            if (!bindings) console.warn('Handlers expired, insert markup right after building it:', el);
             bindings?.forEach((bind) => bind(el));
         }
     }
@@ -652,13 +661,9 @@ class ClientApp {
         else el.removeAttribute('style');
     }
 
-    /** Only relative links, web URLs and explicit non-script schemes. */
-    private checkUrl(value: string, image = false): string {
-        if (image && /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i.test(value)) return value;
-        const { protocol } = new URL(value, 'https://localhost/');
-        const allowed = image ? ['https:', 'http:', 'blob:'] : ['https:', 'http:', 'mailto:', 'tel:'];
-        if (!allowed.includes(protocol)) throw new TypeError('Unsupported URL scheme');
-        return value;
+    /** Escaping can't disarm a javascript: link. Browsers ignore control characters and line breaks in the scheme. */
+    private isScriptUrl(url: string): boolean {
+        return /^javascript:/i.test(url.replace(/[\x00-\x20]/g, ''));
     }
 
     private buildAttrs<T extends object>(options: T & StylingOptions & { [bindingKey]?: string }, mainClass?: string): string {
@@ -671,7 +676,7 @@ class ClientApp {
         for (const [key, value] of Object.entries(values)) {
             if (value == null || typeof value === 'function') continue;
             const name = key.toLowerCase();
-            if (name === 'data-kit-bind' || !/^[a-z_:][a-z0-9_.:-]*$/.test(name) || /^(on|srcdoc$|formaction$|action$|xlink:href$|srcset$)/.test(name)) {
+            if (name === 'data-kit-bind' || !/^(?!on)[a-z_:][a-z0-9_.:-]*$/.test(name)) {
                 throw new TypeError('Invalid attribute name');
             }
             if (value === '' && !ClientApp.emptyValueAttrs.has(name)) continue;
@@ -680,7 +685,10 @@ class ClientApp {
                 continue;
             }
             const text = String(value);
-            if (name === 'href' || name === 'src') this.checkUrl(text, name === 'src');
+            if (name === 'href' && this.isScriptUrl(text)) {
+                console.error('Invalid URL:', text);
+                continue;
+            }
             result += ` ${key}="${this.escape(text)}"`;
         }
         return result;
@@ -781,8 +789,8 @@ class ClientApp {
 
     /** Update layout based on visible components */
     private updateLayout(): void {
-        const nav = !this.navContainer.hidden;
-        const sidebar = !this.sidebarContainer.hidden;
+        const nav = this.navContainer?.hidden === false;
+        const sidebar = this.sidebarContainer?.hidden === false;
         let layout: Layout = 'default';
         if (nav && sidebar) layout = 'nav-sidebar';
         else if (nav) layout = 'nav';
@@ -817,8 +825,8 @@ class ClientApp {
         }
 
         try {
-            const targetUrl = new URL(this.checkUrl(url), location.href);
-            const href = targetUrl.href;
+            const { href } = new URL(url, location.href);
+            if (this.isScriptUrl(href)) throw new TypeError('Script URL');
 
             newTab ? window.open(href, '_blank', 'noopener') : (location.href = href);
         } catch {
@@ -921,21 +929,8 @@ class ClientApp {
     }
 
     /** Toggle sticky menus that stay in view while the page scrolls */
-    toggleStickyMenus(sticky = !this.navObserver): void {
-        if (sticky === Boolean(this.navObserver)) return;
-        const root = document.documentElement;
-        root.classList.toggle('sticky-menus', sticky);
-        if (sticky) {
-            // The sidebar and scroll padding start below the nav: follow its height, 0 while hidden
-            this.navObserver = new ResizeObserver(([entry]) => {
-                root.style.setProperty('--nav-height', entry.borderBoxSize[0].blockSize + 'px');
-            });
-            this.navObserver.observe(this.navContainer, { box: 'border-box' });
-        } else {
-            this.navObserver?.disconnect();
-            this.navObserver = undefined;
-            root.style.removeProperty('--nav-height');
-        }
+    toggleStickyMenus(sticky?: boolean): void {
+        document.documentElement.classList.toggle('sticky-menus', sticky);
     }
 
     // ========================================
@@ -1252,6 +1247,7 @@ class ClientApp {
         const area = this.normalizeLayout({ padding: 'm', ...panel });
         const index = Number.isInteger(activeIndex) ? Math.max(0, Math.min(activeIndex, items.length - 1)) : 0;
         const id = group.id ||= this.generateId('tabs');
+        group['data-active-index'] = index;
         this.prepare(group, (el) => this.bindTabs(el, index));
         this.processEvent(group, 'tabs');
         if (onchange) this.prepare(group, (el) => el.addEventListener('change', (event) => {
@@ -1273,7 +1269,7 @@ class ClientApp {
             }, 'tab-panel');
             return `<div${attrs}>${item.content}</div>`;
         });
-        return `<div${this.buildAttrs(group)} data-active-index="${index}">
+        return `<div${this.buildAttrs(group)}>
             <div${this.buildAttrs(row, 'tabs')}>${buttons.join('')}</div>${panels.join('')}</div>`;
     }
 
@@ -1397,22 +1393,23 @@ class ClientApp {
     /** Create a button */
     button(text: string, options: ButtonOptions = {}): string {
         const { type = 'default', ...baseOptions } = options;
-        const normalizedOptions = this.normalizeOptions(baseOptions);
+        const normalizedOptions = this.normalizeOptions({ ...baseOptions, attrs: { type: 'button', ...baseOptions.attrs } });
         this.processEvent(normalizedOptions, 'btn');
         const mainClass = type === 'default' ? 'btn' : `btn btn-${type}`;
         const attrs = this.buildAttrs(normalizedOptions, mainClass);
-        return `<button type="button"${attrs}>${text}</button>`;
+        return `<button${attrs}>${text}</button>`;
     }
 
     /** Native popovers stay above clipping containers. */
     dropdown(text: string, items: DropdownItem[], options: DropdownOptions = {}): string {
-        const { id = this.generateId('dropdown'), gap, padding, ...base } = options;
+        const { gap, padding, ...base } = options;
+        const id = base.id || this.generateId('dropdown');
         const menuId = `${id}-menu`;
         const menu = this.normalizeLayout({ id: menuId, gap, padding });
         const container = { id };
         this.prepare(container, (el) => this.bindDropdown(el));
         const label = String(text ?? '');
-        const button = this.button(label ? `${label} ▼` : '▼', {
+        const button = this.button(label ? `${label}&nbsp;▼` : '▼', {
             ...base, id: `${id}-btn`, 'aria-controls': menuId, 'aria-expanded': false,
         });
         const actions = items.map(({ text, ...item }, i) => {
@@ -1597,6 +1594,7 @@ class ClientApp {
         dialog.showModal();
         if (controller.signal.aborted) return; // A focus handler closed or replaced it.
         if (!dialog.open || !dialog.isConnected) return this.closeModal();
+        if (!this.toastContainer) return;
         this.toastContainer.before(this.toastAnchor);
         this.attachToasts(dialog);
     }
@@ -1634,8 +1632,8 @@ class ClientApp {
 
     /** Escape text for safe insertion into HTML (content and attribute values) */
     escape(value: string): string {
-        // String(): untyped data (JSON, any) may pass numbers
-        return String(value)
+        // Untyped data (JSON, any) may pass numbers or null
+        return String(value ?? '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')

@@ -107,7 +107,7 @@ One rule for the whole kit:
 
 -   Content covers `text`, `heading`, `link`, `button`, `badge`, `alert`, `toast`, `code`, labels, menu items, titles, select options, table headers and cells, containers and DOM insertion helpers. Handlers inside are bound on insertion. `updateText` inserts plain text.
 -   Field values are the `value` of inputs and textareas.
--   Keep option objects, attribute names, CSS and templates under application control. Use `attrs` for extra attributes. Inline event attributes and unsupported URL schemes throw. Links allow relative URLs, HTTP(S), mail and phone links. Images allow relative URLs, HTTP(S), blobs and supported base64 raster data.
+-   Keep option objects, attribute names, CSS and templates under application control. Use `attrs` for extra attributes. Inline event attributes throw. A `javascript:` link loses its `href`, any other address works.
 
 ```typescript
 this.text(this.escape(user.name), { title: user.name, 'data-user': user.id });
@@ -161,7 +161,7 @@ this.toggleTheme('dark');
 
 `active` sets the class and `aria-current="page"`. Rebuild menus to change it. Rebuilding keeps visibility. The first call shows a menu unless you already set its visibility.
 
-Build and insert interactive HTML synchronously. Finish any `await` first. `html`, `append`, `updateHtml` and the kit's menu, overlay and modal methods bind handlers on insertion. If you assign `element.innerHTML` yourself, immediately call `this.bind(element)`. Unused handlers expire at the next microtask. Build fresh markup for each render.
+Load data first, then build interactive HTML and insert it right away. An async view may return it: `this.html(await this.usersView())`. `html`, `append`, `updateHtml` and the kit's menu, overlay and modal methods bind handlers on insertion. Markup you assign to `element.innerHTML` yourself gets its handlers when the current task ends. For an element outside the document call `this.bind(element)`. Unused handlers then expire, inserting such markup later logs a warning. Build fresh markup for each render.
 
 ## Forms
 
@@ -189,6 +189,8 @@ this.setVal('email', '');
 ```
 
 `label` and `hint` add a wrapper with a linked label and description. Field spacing applies to the wrapper. The field keeps its ID. Checkbox spacing separates the box and its label. Text inputs and textareas also support `onchange`, `onfocus` and `onblur`. A checkbox uses `agree` for its wrapper and `agree-input` for its input. Radios use `name-value`.
+
+Buttons do not submit a native `<form>` unless you ask: `this.button('Send', { attrs: { type: 'submit' } })`.
 
 ## UI Components
 
@@ -293,7 +295,7 @@ api.get('/api/events', (_req, res) => {
 
 `api.json` and `api.jsonZip` serialize objects and arrays. Strings are sent as pre-encoded JSON. For a plain message use `api.json(res, { message })`. SSE strings are plain text.
 
-`api.put`, `api.delete` and `api.options` share the same handler signature. `api.basicAuth(req)` and `api.bearerAuth(req)` extract credentials. Verify them in your application and use `api.unauthorized(res)` on failure. `api.limiter.check(key, 5, 60000)` allows five attempts per minute in this process. `POST`, `PUT` and `DELETE` that browsers send from other sites get 403 against CSRF. Set `api.allowCrossSite = true` for an API meant for other sites.
+`api.put`, `api.delete` and `api.options` share the same handler signature. `api.basicAuth(req)` and `api.bearerAuth(req)` extract credentials. Verify them in your application and use `api.unauthorized(res)` on failure. `api.limiter.check(key, 5, 60000)` allows five attempts per minute in this process. `POST`, `PUT` and `DELETE` that browsers send from other sites get 403 against CSRF. Open a single route with `api.post(path, handler, { crossSite: true })`. It answers preflight requests and sets CORS headers for any site. To answer a single site, set `Access-Control-Allow-Origin` in a before hook, it takes precedence. The CSRF check is off there, so do not rely on cookies. An auth hook must let `OPTIONS` through, preflight requests carry no credentials.
 
 ## Server Hooks
 
@@ -308,7 +310,7 @@ hooks.after.push((req, res, url) => {
 });
 ```
 
-Before hooks can rewrite `url.pathname` or end the response. A thrown error stops dispatch and produces 500 or aborts a started response. After hooks run for every parsed URL. An invalid URL returns 400 before hooks. Keep private files outside the public directory. Hidden files, except `.well-known`, and symlinks leading out of it return 404. With `--host 127.0.0.1` the server answers only to loopback host names. List a proxied domain with `--allowed-hosts example.com` or `ALLOWED_HOSTS`.
+Before hooks can rewrite `url.pathname` or end the response. A thrown error stops dispatch and produces 500 or aborts a started response. After hooks run for every parsed URL. An invalid URL returns 400 before hooks. Compare guarded paths with `url.pathname.toLowerCase()`: on macOS and Windows `/Admin/x` serves the same file as `/admin/x`. Keep private files outside the public directory. Hidden files, except `.well-known`, and symlinks leading out of it return 404. `--follow-symlinks` or `FOLLOW_SYMLINKS=1` opens such symlinks, for example `uploads` on another disk. With `--host 127.0.0.1` the server answers only to loopback host names. List a proxied domain with `--allowed-hosts example.com` or `ALLOWED_HOSTS`. The proxy must pass the original `Host` header (nginx: `proxy_set_header Host $host`), or writes from your own pages over plain HTTP get 403.
 
 ## Compression
 
@@ -331,7 +333,6 @@ import { createSound } from './static/sound.js';
 const sound = createSound({ autoplayUnlock: true });
 sound({ type: 'success', long: true });
 sound.enabled = !sound.enabled;
-sound.dispose(); // When discarding the instance
 ```
 
 Optional synthesized sounds use Web Audio. Autoplay unlock plays silence on the first gesture. Calls before user interaction may be skipped. The enabled setting persists when local storage is available.

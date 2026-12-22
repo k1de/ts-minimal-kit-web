@@ -14,6 +14,7 @@ const { values: args } = parseArgs({
         host: { type: 'string', short: 'h' },
         public: { type: 'string', short: 'd' },
         'allowed-hosts': { type: 'string' },
+        'follow-symlinks': { type: 'boolean' },
     },
     strict: false,
 });
@@ -22,6 +23,7 @@ const { values: args } = parseArgs({
 const PORT = Number(args.port) || Number(process.env.PORT) || 3000;
 const HOST = (typeof args.host === 'string' && args.host) || process.env.HOST || undefined;
 const PUBLIC_DIR = resolve((typeof args.public === 'string' && args.public) || process.env.PUBLIC_DIR || 'public');
+const FOLLOW_SYMLINKS = args['follow-symlinks'] === true || process.env.FOLLOW_SYMLINKS === '1';
 
 // DNS rebinding: a loopback-only server answers to loopback names and the listed hosts (e.g. a domain behind a proxy)
 const isLoopback = (host: string) => /^(localhost|127(\.\d+){3}|::1|\[::1\])$/.test(host) || host.endsWith('.localhost');
@@ -124,9 +126,10 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, url: URL):
         }
 
         // Hidden files stay private (except .well-known) by the requested and the physical path,
-        // so a symlink can neither lead outside the public directory nor into a hidden folder inside it
+        // so a symlink can lead neither into a hidden folder of the public directory nor, unless allowed, outside it
         const [root, real] = await Promise.all([fs.realpath(PUBLIC_DIR), fs.realpath(filePath)]);
-        if (!real.startsWith(root + sep) || isHidden(pathname) || isHidden(relative(root, real))) {
+        const inside = real.startsWith(root + sep);
+        if (isHidden(pathname) || (inside ? isHidden(relative(root, real)) : !FOLLOW_SYMLINKS)) {
             throw new Error('Not public'); // Same 404 as a missing file
         }
 

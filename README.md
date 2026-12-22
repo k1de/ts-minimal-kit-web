@@ -15,7 +15,7 @@ Minimal TypeScript web kit: zero dependencies, full-stack ready, strict typing.
 
 ## Migrating from 3.x
 
-Update the client, HTML shell and both stylesheets together. This revision removes automatic block margins and the legacy API overloads.
+Update the client, HTML shell, `tsconfig.client.json` and both stylesheets together. This revision removes automatic block margins and the legacy API overloads.
 
 ```typescript
 this.main({ gap: 'l' });
@@ -23,7 +23,7 @@ this.append(this.card(this.heading('Profile') + this.text(this.escape(name)), { 
 ```
 
 -   Set distances on the parent. Numbers are CSS pixels. `0` and `'none'` are equivalent. See [spacing values](./EXAMPLES.md#spacing-values).
--   Content stays HTML, as in 3.x. [Attributes and field values](./EXAMPLES.md#text-and-html) are now escaped automatically. Build and insert interactive markup in the same synchronous render.
+-   Content stays HTML, as in 3.x. [Attributes and field values](./EXAMPLES.md#text-and-html) are now escaped automatically. Load data first, then build interactive markup and insert it right away.
 -   Use `modal(content, { block: true })`, `api(url, config)` and `apiResult<T>` for status. Drop redundant escaping and move extra attributes into `attrs`.
 -   Check JSON payload sizes. The server defaults to 1 MiB per body. Dropdowns and dialogs require modern browsers with native Popover and Dialog APIs.
 
@@ -42,9 +42,10 @@ ts-minimal-kit-web/
 │       └── static/    # UI framework (+ opt-in sounds)
 ├── public/            # Static files & compiled client
 │   ├── index.html     # Main HTML
+│   ├── js/            # Compiled client (created automatically)
 │   ├── styles.css     # Base styles
 │   └── utils.css      # Utility classes
-├── scripts/           # Build, demo, test and clean commands
+├── scripts/           # Demo and test commands
 │   └── tests/         # Node.js tests, type checks and browser checks
 ├── dist/              # Compiled server (created automatically)
 ├── .gitignore         # Ignored files
@@ -116,23 +117,24 @@ npm run dev                   # Watch both projects without starting the server
 npm run build                 # Compile both projects
 npm start                     # Serve the compiled app
 npm run build:start           # Build and serve the app
-npm run build:showcase        # Build the server, demo and offline HTML
+npm run build:showcase        # Build the server and the demo
 npm run start:showcase        # Serve the existing demo
 npm run build:start:showcase  # Build and serve the demo
 npm test                      # Type checks and isolated Node.js tests
 npm run clean                 # Remove generated outputs
 
-# CLI options: --port (-p), --host (-h), --public (-d), --allowed-hosts; env: PORT, HOST, PUBLIC_DIR, ALLOWED_HOSTS
+# CLI options: --port (-p), --host (-h), --public (-d), --allowed-hosts, --follow-symlinks
+# Env: PORT, HOST, PUBLIC_DIR, ALLOWED_HOSTS, FOLLOW_SYMLINKS=1
 # node dist/app.js --port 4000 --public ./my-public
 ```
 
 Use `dev:client`, `dev:server`, `build:client` or `build:server` for one project. Both compilers keep the last successful output on type errors.
 
-SHOWCASE builds into `.tmp/showcase/`. Open `.tmp/showcase/offline.html` directly for a standalone demo. Tests compile into `.tmp/test/` and type-check SHOWCASE without rewriting it.
+SHOWCASE builds into `.tmp/showcase/`, a static site ready to publish. Tests compile into `.tmp/test/` and type-check SHOWCASE without rewriting it.
 
-After building SHOWCASE, run `node scripts/tests/browser.mjs` for optional layout and keyboard checks in headless Chrome. Set `CHROME` to the browser executable if needed.
+After building SHOWCASE, run `node scripts/tests/browser.mjs` for optional checks in headless Chrome: dialogs, menus and keyboard, then every demo page at three widths in both themes. Set `CHROME` to the browser executable if needed.
 
-`clean` removes both temporary build folders, compiler caches and unmodified files recorded by the build and watch scripts. It preserves other files in `public/` and `dist/`. Stop watchers before cleaning.
+`clean` deletes `dist/`, `public/js/` and the demo and test builds, including files left from renamed sources. Your own files in `public/` stay. Stop watchers before cleaning.
 
 ## Features
 

@@ -1,9 +1,6 @@
 # Build output
 dist/
-public/*
-!public/styles.css
-!public/utils.css
-!public/index.html
+public/js/
 
 # Dependencies
 node_modules/

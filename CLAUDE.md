@@ -41,7 +41,7 @@ new App();
 
 -   Any content is HTML. Escape external data yourself with `this.escape(value)`, or `this.br(value)` to keep line breaks. Attributes and field values (`value` of inputs and textareas) are escaped automatically.
 -   Content covers `text`, `heading`, `button`, `link`, `code`, `alert`, `toast`, labels, menu items, titles, table cells and containers. Use `updateText` for live plain values. Keep templates, styles and attribute names application-controlled.
--   Build and insert interactive markup synchronously after loading data. The kit binds handlers during insertion. For direct `innerHTML` assignments call `this.bind(parent)` immediately.
+-   Load data first, then build interactive markup and insert it right away. The kit binds handlers during insertion. For an element outside the document call `this.bind(parent)`.
 -   Use a stable unique `id` for elements you update. Use `updateText` for plain text and `updateHtml` for composed markup. Rebuild menus only when necessary. Use `href` for navigation and `onclick` for actions.
 -   Give fields a `label`, use `hint` for help and give icon buttons an `aria-label`. For `modal(content, { block: true })` include an explicit close action.
 
@@ -66,8 +66,8 @@ this.updateText('content', String(result.data.users.length));
 
 -   Handlers and hooks receive `(req, res, url)`. Prefix unused parameters with `_`. Respond with named fields and a meaningful status. Use `await api.jsonZip(req, res, data)` for large responses.
 -   Validate parsed data. `api.parseBody(req)` defaults to 1 MiB. Let the router handle invalid JSON and oversized bodies. Override the byte limit per route when necessary.
--   Before hooks can enforce authentication and rewrite routes. Keep private files outside the public directory. Hidden files and symlinks leading out of it are not served.
--   Use `--host 127.0.0.1` for local-only services. The server then answers only to loopback host names. Add a proxied domain with `--allowed-hosts`. API writes that browsers send from other sites get 403. Set `api.allowCrossSite = true` only for an API meant for other sites. The kit owns `--port/-p`, `--host/-h`, `--public/-d` and `--allowed-hosts`.
+-   Before hooks can enforce authentication and rewrite routes. Compare guarded paths in lower case, file names ignore case on macOS and Windows. Keep private files outside the public directory. Hidden files and symlinks leading out of it are not served (`--follow-symlinks` opens the latter).
+-   Use `--host 127.0.0.1` for local-only services. The server then answers only to loopback host names. Add a proxied domain with `--allowed-hosts`. API writes that browsers send from other sites get 403. Pass `{ crossSite: true }` as the last route argument only for a route meant for other sites. It handles CORS. The kit owns `--port/-p`, `--host/-h`, `--public/-d`, `--allowed-hosts` and `--follow-symlinks`.
 -   Close resources on disconnect. Use `res.once('close', ...)` for SSE timers. Keep startup responsive and expose readiness separately for slow services.
 
 ## Build and Check
@@ -79,4 +79,4 @@ npm run build:start:showcase  # Serve the separate demo
 npm test                      # Type checks and isolated Node.js tests
 ```
 
-Generated client files go to `public/` and server files to `dist/`. SHOWCASE lives in `.tmp/showcase/` with a standalone `offline.html`. Tests use `.tmp/test/`. Keep the build records in `.tmp/` until you run `npm run clean`.
+Generated client files go to `public/js/` and server files to `dist/`. Never edit them, `npm run clean` deletes both folders. SHOWCASE lives in `.tmp/showcase/`. Tests use `.tmp/test/`.

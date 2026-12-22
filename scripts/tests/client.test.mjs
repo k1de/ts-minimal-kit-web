@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ClientApp } from '../../.tmp/test/client/static/client.js';
+import { Element } from './dom.mjs';
 
 const app = Object.create(ClientApp.prototype);
+globalThis.document = { querySelectorAll: () => [] };
 
 test('utility names match CSS and TypeScript autocomplete', () => {
     const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
@@ -22,32 +24,35 @@ test('utility names match CSS and TypeScript autocomplete', () => {
     }
 });
 
-test('content is HTML, attributes and field values are escaped once', () => {
-    const raw = 'A & "B" <b>text</b>';
-    const escaped = app.escape(raw);
-    for (const html of [
-        app.text(raw), app.heading(raw), app.code(raw), app.alert(raw), app.button(raw), app.badge(raw),
-        app.select({ options: [{ text: raw, value: 'a' }] }), app.checkbox({ label: raw }), app.table([], { headers: [raw] }),
-    ]) {
-        assert.ok(html.includes(raw), html);
+test('invalid attribute names and options throw, untyped values stay clean', () => {
+    for (const name of ['bad key', 'onload', 'onClick', 'data-kit-bind', 'a"b', '']) {
+        assert.throws(() => app.div('', { attrs: { [name]: 'x' } }), TypeError, name);
     }
-    for (const html of [
-        app.br(raw), app.textarea({ value: raw }), app.input({ value: raw }), app.div('', { title: raw }),
-        app.select({ options: [{ text: 'a', value: raw }] }), app.checkbox({ label: 'a', id: raw }), app.table([], { id: raw }),
-    ]) {
-        assert.ok(html.includes(escaped), html);
-        assert.ok(!html.includes(raw), html);
-    }
-    assert.equal(app.card(app.text(raw)), '<div class="card"><p>' + raw + '</p></div>');
-    assert.ok(app.div('', { title: raw }).includes('title="' + escaped + '"'));
-    assert.match(app.button('OK', { 'aria-pressed': false }), /aria-pressed="false"/);
-    assert.equal(app.text(42), '<p>42</p>');
-    assert.throws(() => app.div('', { attrs: { 'bad key': 'x' } }), TypeError);
-    assert.throws(() => app.div('', { attrs: { onload: 'x' } }), TypeError);
-    assert.throws(() => app.button('A', { 'data-kit-bind': '1' }), TypeError);
-    assert.throws(() => app.link('test', { href: 'unknown:sample' }), TypeError);
     assert.throws(() => app.modal('test', true), TypeError);
-    assert.match(app.link('test', { href: '/page#top' }), /href="\/page#top"/);
+    assert.equal(app.br('<b>\n"'), '&lt;b&gt;<br>&quot;');
+    assert.equal(app.escape(null) + app.br(undefined), '');
+    assert.equal(app.textarea({ value: null }), '<textarea class="textarea"></textarea>');
+    assert.match(app.button('A', { 'aria-pressed': false }), /aria-pressed="false"/);
+    assert.match(app.button('A', { attrs: { type: 'submit' } }), /^<button type="submit"/);
+});
+
+test('any address renders, only script links lose their href', t => {
+    const error = t.mock.method(console, 'error', () => {});
+    for (const href of ['/page', 'tg://resolve', 'blob:https://app.test/1', 'data:text/csv,a', 'https://a b', 'java']) {
+        assert.equal(app.link('A', { href }), `<a href="${href}">A</a>`);
+    }
+    assert.match(app.image('data:image/svg+xml,test', { attrs: { srcset: 'a.png 2x' } }), /srcset="a.png 2x" src="data:image\/svg\+xml,test"/);
+    assert.equal(error.mock.callCount(), 0);
+    for (const href of ['javascript:alert(1)', ' JavaScript:alert(1)', 'java\nscript:alert(1)', '\x01java\tscript:alert(1)']) {
+        assert.equal(app.link('A', { href }), '<a>A</a>');
+    }
+    assert.equal(error.mock.callCount(), 4);
+    globalThis.location = { href: 'https://app.test/a' };
+    app.go('javascript:alert(1)');
+    app.go('java\nscript:alert(1)');
+    assert.equal(location.href, 'https://app.test/a');
+    app.go('b?c#d');
+    assert.equal(location.href, 'https://app.test/b?c#d');
 });
 
 test('zero and false survive as text and form values, disabled stays boolean', () => {
@@ -62,26 +67,108 @@ test('zero and false survive as text and form values, disabled stays boolean', (
     assert.match(field, />0<\/p>/);
     assert.match(field, /value="false"/);
     assert.doesNotMatch(field, /disabled/);
-    assert.match(ui.dropdown(0, []), />0 ▼<\/button>/);
+    assert.match(ui.dropdown(0, []), />0&nbsp;▼<\/button>/);
     assert.match(ui.select({ options: [{ text: 0, value: false }], selected: false }), /value="false" selected>0</);
 });
 
-test('same id in consecutive renders only binds the matching handler', async () => {
-    const ui = Object.create(ClientApp.prototype);
-    ui.bindings = new Map();
-    ui.bindingCounter = 0;
+test('same id in consecutive renders only binds the matching handler, expired markup warns', async t => {
+    const ui = Object.assign(Object.create(ClientApp.prototype), { bindings: new Map(), bindingCounter: 0 });
     const calls = [];
     const button = name => ui.button(name, { id: 'save', onclick: () => calls.push(name) });
-    button('old');
-    const markup = button('current');
-    const target = Object.assign(new EventTarget(), {
-        dataset: { kitBind: /data-kit-bind="(\d+)"/.exec(markup)[1] }, tagName: 'BUTTON', style: {},
-    });
-    ui.bind({ querySelectorAll: () => [target] });
-    target.dispatchEvent(new Event('click'));
+    const insert = markup => {
+        const el = Object.assign(new EventTarget(), { dataset: { kitBind: /data-kit-bind="(\d+)"/.exec(markup)[1] }, tagName: 'BUTTON' });
+        ui.bind({ querySelectorAll: () => [el] });
+        el.dispatchEvent(new Event('click'));
+    };
+    const old = button('old');
+    insert(button('current'));
     assert.deepEqual(calls, ['current']);
-    await Promise.resolve();
-    assert.equal(ui.bindings.size, 0);
+    const warn = t.mock.method(console, 'warn', () => {});
+    await new Promise(resolve => setTimeout(resolve, 5));
+    insert(old);
+    assert.deepEqual(calls, ['current']);
+    assert.equal(warn.mock.callCount(), 1);
+});
+
+test('the app starts with any menu or container missing', async () => {
+    const shell = ['app', 'main', 'nav', 'sidebar', 'modal', 'overlay', 'toast'];
+    const html = readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8');
+    for (const id of shell) assert.ok(html.includes(`id="${id}"`), id + ' missing in index.html');
+    globalThis.window = Object.assign(new EventTarget(), { location: { hash: '#home' } });
+    globalThis.ResizeObserver = class {
+        constructor(callback) { this.callback = callback; }
+        observe(el) { this.callback([{ target: el, borderBoxSize: [{ blockSize: el.hidden ? 0 : 48 }] }]); }
+    };
+    for (const missing of [null, 'nav', 'sidebar', 'modal', 'overlay', 'toast']) {
+        const parts = Object.fromEntries(shell.filter(id => id !== missing).map(id => [id, new Element('div', { id })]));
+        const documentElement = new Element('html');
+        globalThis.document = {
+            readyState: 'complete', documentElement, createComment: () => ({}),
+            getElementById: id => parts[id] ?? null, querySelectorAll: selector => parts.main.querySelectorAll(selector),
+        };
+        new class extends ClientApp {
+            start() {
+                const items = [{ text: 'Home', href: '#home' }];
+                if (parts.nav) this.nav({ items });
+                if (parts.sidebar) this.sidebar({ sections: [{ items }] });
+            }
+            onHashChange(hash) { this.html(this.text(hash)); }
+        }();
+        await new Promise(resolve => setTimeout(resolve));
+        assert.equal(parts.main.innerHTML, '<p>home</p>', missing);
+        window.location.hash = '#next';
+        window.dispatchEvent(new Event('hashchange'));
+        assert.equal(parts.main.innerHTML, '<p>next</p>', missing);
+        window.location.hash = '#home';
+        assert.equal(parts.app.dataset.layout, { nav: 'sidebar', sidebar: 'nav' }[missing] ?? 'nav-sidebar');
+        assert.equal(documentElement.style['--nav-height'], parts.nav && '48px');
+    }
+});
+
+test('menus keep their visibility across rebuilds and reset their layout', () => {
+    for (const [name, toggle, options] of [
+        ['nav', 'toggleNav', { items: [{ text: 'A' }, { text: 'B', id: 'own' }] }],
+        ['sidebar', 'toggleSidebar', { sections: [{ items: [{ text: 'A' }, { text: 'B', id: 'own' }] }] }],
+    ]) {
+        const menu = Object.assign(new Element(), { hidden: true });
+        const ui = Object.assign(Object.create(ClientApp.prototype), { appContainer: new Element(), [name + 'Container']: menu, bindings: new Map() });
+        ui[name]({ ...options, padding: 7, className: 'extra' });
+        assert.deepEqual([menu.hidden, menu.className, menu.attrs.style], [false, name + ' extra', 'padding: 7px']);
+        assert.doesNotMatch(menu.innerHTML, new RegExp(name + '-brand"[^>]*>undefined'));
+        const links = menu.children.filter(el => el.tagName === 'A').map(el => [el.attrs.id, el.attrs.href]);
+        assert.deepEqual(links, [[{ nav: 'nav-item-0', sidebar: 'sidebar-0-0' }[name], '#'], ['own', '#']]);
+        ui[toggle](false);
+        ui[name](options);
+        assert.deepEqual([menu.hidden, menu.className, menu.attrs.style], [true, name, undefined]);
+        ui[toggle]();
+        assert.equal(menu.hidden, false);
+    }
+});
+
+test('element helpers read, write and tolerate missing ids', () => {
+    const el = Object.assign(new Element('input'), { hidden: false, closest: () => null });
+    globalThis.document = {
+        documentElement: new Element('html'), activeElement: null, querySelectorAll: () => [], getElementById: id => id === 'el' ? el : null,
+    };
+    const ui = Object.assign(Object.create(ClientApp.prototype), { bindings: new Map() });
+    let events = 0;
+    for (const id of ['el', 'none']) {
+        const found = id === 'el';
+        ui.setVal(id, 'value');
+        assert.equal(ui.val(id), found ? 'value' : '');
+        ui.on(id, 'input', () => events++);
+        assert.equal(ui.updateHtml(id, '<b>x</b>'), found);
+        assert.equal(ui.updateText(id, '<b>x</b>'), found);
+        ui.toggle(id);
+    }
+    assert.deepEqual([el.innerHTML, el.textContent, el.hidden], ['<b>x</b>', '<b>x</b>', true]);
+    for (const visible of [true, false, true]) {
+        ui.toggle('el', visible);
+        assert.equal(el.hidden, !visible);
+    }
+    el.dispatchEvent(new Event('input'));
+    assert.equal(events, 1);
+    assert.deepEqual([ui.getTheme(), ui.toggleTheme(), ui.toggleTheme(), ui.toggleTheme('dark'), ui.getTheme()], ['light', 'dark', 'light', 'dark', 'dark']);
 });
 
 test('REST query, falsy payloads, response status and empty bodies', async t => {
@@ -103,5 +190,7 @@ test('REST query, falsy payloads, response status and empty bodies', async t => 
     assert.deepEqual(await app.apiResult('/none'), { ok: false, status: 404, data: { error: 'missing' } });
     assert.equal(await app.apiPut('/x', { data: 0 }), 'hello');
     assert.equal(calls[2].options.body, '0');
+    assert.deepEqual(calls.map(call => call.options.method), ['POST', 'GET', 'PUT']);
+    assert.deepEqual(calls.map(call => call.options.headers.get('content-type')), ['application/json', null, 'application/json']);
     await assert.rejects(app.apiGet('/bad'), SyntaxError);
 });

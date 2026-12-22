@@ -33,7 +33,6 @@ interface SoundOptions {
 interface Sound {
     (options?: SoundOptions): void;
     enabled: boolean;
-    dispose(): void;
 }
 
 /** Overtones: [frequency ratio, relative gain] */
@@ -333,8 +332,6 @@ function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = 
     // One element for all sounds: iOS grants playback per element, so a new element per sound would need a gesture each time;
     // a new sound cuts the previous one
     const player = new Audio();
-    let disposed = false;
-    let releaseUnlock: (() => void) | undefined;
     let request = 0;
     let enabled = true;
     try { enabled = localStorage.getItem('sound') !== 'off'; } catch { /* Storage is optional. */ }
@@ -376,9 +373,8 @@ function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = 
         }
     }) as Sound;
     Object.defineProperty(sound, 'enabled', {
-        get: () => enabled && !disposed,
+        get: () => enabled,
         set: (value: boolean) => {
-            if (disposed) return;
             enabled = value;
             if (!enabled) {
                 request++;
@@ -395,11 +391,9 @@ function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = 
         const gestures = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
         const silence = URL.createObjectURL(wav(new Float32Array(RATE / 20)));
         const unlocked = (): void => {
-            releaseUnlock = undefined;
             gestures.forEach((type) => document.removeEventListener(type, unlock, true));
             URL.revokeObjectURL(silence);
         };
-        releaseUnlock = unlocked;
         const unlock = (): void => {
             if (!player.paused) return unlocked(); // Already playing: allowed, and silence would cut the sound
             player.src = silence;
@@ -407,16 +401,6 @@ function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = 
         };
         gestures.forEach((type) => document.addEventListener(type, unlock, true));
     }
-    sound.dispose = () => {
-        if (disposed) return;
-        disposed = true;
-        releaseUnlock?.();
-        player.pause();
-        player.removeAttribute('src');
-        player.load();
-        for (const rendered of urls.values()) rendered.then(src => URL.revokeObjectURL(src)).catch(() => {});
-        urls.clear();
-    };
     return sound;
 }
 

@@ -5,6 +5,7 @@ import { ClientApp } from '../../.tmp/test/client/static/client.js';
 
 // Rendering these strings doesn't require constructing a DOM or starting the app.
 const app = Object.create(ClientApp.prototype);
+globalThis.document = { querySelectorAll: () => [] };
 app.bindings = new Map();
 app.bindingCounter = 0;
 const items = ['<div>A</div>', '<div>B</div>'];

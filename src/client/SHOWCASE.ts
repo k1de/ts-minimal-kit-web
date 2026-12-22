@@ -425,20 +425,9 @@ await this.apiPost('/api/users', { data: { name: 'John' } });`;
     private async loadUtilityStyles(): Promise<void> {
         const source = document.querySelector('#utils-css-content code')!;
         const spinner = this.get('utils-css-spinner')!;
-        try {
-            const embedded = this.get('utils.css');
-            if (embedded) {
-                source.textContent = embedded.textContent;
-                return;
-            }
-            const response = await fetch('utils.css');
-            if (!response.ok) throw new Error();
-            source.textContent = await response.text();
-        } catch {
-            source.textContent = 'Could not load utils.css';
-        } finally {
-            spinner.remove();
-        }
+        const response = await fetch('utils.css').catch(() => null);
+        source.textContent = response?.ok ? await response.text() : 'Could not load utils.css';
+        spinner.remove();
     }
 
     private showDashboard(): void {
@@ -511,7 +500,7 @@ this.flex(actions, { gap: 's', className: 'justify-center' })`;
     private showTables(): void {
         this.intro('Tables', 'Data display');
 
-        const status = (text: string, type: ButtonType) => this.badge(text, { type, style: { whiteSpace: 'nowrap' } });
+        const status = (text: string, type: ButtonType) => this.badge(text, { type });
         const users = this.table([
             ['1', 'Charlie Chaplin', status('Active', 'success')],
             ['2', 'Marilyn Monroe', status('Pending', 'warning')],
@@ -545,7 +534,7 @@ this.flex(actions, { gap: 's', className: 'justify-center' })`;
             ['TypeScript', '✓'],
             ['Dark mode', '✓'],
             ['Responsive', '✓'],
-            ['Offline demo', '✓'],
+            ['Sticky menus', '✓'],
         ], { headers: ['Feature', 'Status'], className: ['table-compact', 'w-full'] });
 
         this.section('Compact Tables', this.grid([
