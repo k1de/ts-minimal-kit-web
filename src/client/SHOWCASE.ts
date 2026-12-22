@@ -230,11 +230,11 @@ console.log(message);`;
         this.section('Badge Variants', this.flex(badges));
 
         this.section('Badges in Context',
-            this.heading('Product Title', 3) +
-            this.badge('New', { type: 'success' }) +
-            this.separator(0) +
-            this.heading('Product description with inline badge', 3) +
-            this.flex([this.span('Status:'), this.badge('Active', { type: 'primary' })])
+            this.text('A badge is as tall as the line of text around it') +
+            this.heading('Errors ' + this.badge('3', { type: 'danger' }), 1) +
+            this.heading('Product title ' + this.badge('New', { type: 'success' }), 3) +
+            this.text('Status: ' + this.badge('Active', { type: 'primary' })) +
+            this.table([['Tasks', this.badge('5')]], { className: 'table-compact' })
         );
     }
 
@@ -616,8 +616,16 @@ this.flex(actions, { gap: 's', className: 'justify-center' })`;
     private showProgress(): void {
         this.intro('Progress', 'Loading and progress states');
 
-        const spinner = this.spinner({ className: 'mx-auto', role: 'status', 'aria-label': 'Loading' });
-        this.section('Loading Spinner', this.div(spinner, { padding: 'l' }));
+        const spinner = this.spinner({ role: 'status', 'aria-label': 'Loading', style: { fontSize: 40 } });
+        this.section('Loading Spinner', this.div(spinner, { className: 'text-center' }));
+
+        this.section('Spinners in Context',
+            this.text('A spinner takes its size from the line of text around it') +
+            this.heading('Loading ' + this.spinner(), 1) +
+            this.text('Checking the connection ' + this.spinner()) +
+            this.button(this.spinner() + 'Saving') +
+            this.table([['Tasks', this.spinner()]], { className: 'table-compact' })
+        );
     }
 
     private showForms(): void {

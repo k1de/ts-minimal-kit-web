@@ -107,6 +107,7 @@ One rule for the whole kit:
 
 -   Content covers `text`, `heading`, `link`, `button`, `badge`, `alert`, `toast`, `code`, labels, menu items, titles, select options, table headers and cells, containers and DOM insertion helpers. Handlers inside are bound on insertion. `updateText` inserts plain text.
 -   Field values are the `value` of inputs and textareas.
+-   A badge or a spinner takes its size from the text line around it. For a larger one set `style: { fontSize: 32 }`. Next to an image, a button or a field put them in `flex`.
 -   Keep option objects, attribute names, CSS and templates under application control. Use `attrs` for extra attributes. Inline event attributes throw. A `javascript:` link loses its `href`, any other address works.
 
 ```typescript

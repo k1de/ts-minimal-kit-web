@@ -171,14 +171,51 @@ async function checkComponents() {
     assert(narrow.offsetWidth === 140 && narrow.offsetHeight === 70, 'Canvas overflow or distortion');
     assert(narrow.width === 200 && narrow.height === 100, 'Canvas resolution changed');
 
-    app.html(app.flex([
-        app.badge('1', { id: 'digit' }), app.badge('Active', { id: 'status' }),
-        app.div('', { style: { height: 80 } }),
-    ]));
-    const digit = get('digit');
-    const status = get('status');
-    assert(digit.offsetWidth === digit.offsetHeight && digit.offsetHeight > 0, 'Single-digit badge stretched');
-    assert(status.offsetWidth > digit.offsetWidth && status.offsetHeight === digit.offsetHeight, 'Badge label clipped');
+    // Badges and spinners take the height of the line they stand in, a single digit is a circle
+    const size = el => el.getBoundingClientRect();
+    const same = (...values) => Math.max(...values) - Math.min(...values) < 0.25;
+    for (const [name, place] of Object.entries({
+        text: content => app.text(content),
+        ...Object.fromEntries([1, 2, 3, 4, 5, 6].map(level => ['h' + level, content => app.heading(content, level)])),
+        ...Object.fromEntries(['nav-item', 'sidebar-title', 'sidebar-item'].map(className => [className, content => app.div(content, { className })])),
+        list: content => app.ul([content]),
+        button: content => app.button(content),
+        alert: content => app.alert(content),
+        label: content => app.input({ label: content }),
+        tab: content => app.tabs([{ label: content, content: '' }]),
+        accordion: content => app.accordion([{ title: content, content: '' }]),
+        header: content => app.table([['Text']], { headers: [content] }),
+        table: content => app.table([[content], ['Text']]),
+        'compact table': content => app.table([[content], ['Text']], { className: 'table-compact' }),
+        row: content => app.flex([content, app.div('', { style: { height: 80 } })]),
+        column: content => app.stack([content, app.text('Text')]),
+    })) {
+        const heights = ['Text', app.badge('1'), app.badge('8'), app.badge('Active'), app.spinner(), app.span('Text ' + app.badge('Active') + app.spinner())].map(content => {
+            app.html(app.div(place(content), { id: 'place' }));
+            const badge = get('place').querySelector('.badge');
+            if (badge) {
+                const { width, height } = size(badge);
+                assert(height > 0 && same(width, height) === (badge.textContent !== 'Active'), `${name}: badge ${width}x${height}`);
+                assert(parseFloat(getComputedStyle(badge).paddingLeft) > height / 5, name + ': badge label touches the edge');
+            }
+            const spinner = get('place').querySelector('.spinner');
+            if (spinner) {
+                const { width, height, marginTop, marginBottom } = getComputedStyle(spinner);
+                const line = getComputedStyle(spinner.parentElement).lineHeight;
+                assert(width === height && same(parseFloat(height) + parseFloat(marginTop) + parseFloat(marginBottom), parseFloat(line)), `${name}: spinner ${width}x${height} in ${line}`);
+            }
+            return size(get('place')).height;
+        });
+        assert(same(...heights), name + ': badge or spinner changed the line ' + heights);
+    }
+    app.html(app.badge('8', { id: 'large', style: { fontSize: 40 } }));
+    assert(size(get('large')).height > 40 && same(size(get('large')).width, size(get('large')).height), 'Large badge');
+    app.html(app.flex([app.spinner({ id: 'large', style: { fontSize: 40 } }), app.div('', { style: { flex: '0 0 100%' } })], { className: 'flex-nowrap' }));
+    assert(get('large').offsetWidth === 40 && get('large').offsetHeight === 40, 'Large spinner squeezed');
+    for (const className of ['', 'table-compact']) {
+        app.html(app.table(['1', '2', '3'], { id: 'plain', className }) + app.table(['2', '3'], { id: 'headed', className, headers: ['1'] }));
+        assert(same(size(get('plain')).height, size(get('headed')).height), className + ' table header is not as tall as a row');
+    }
 
     // Labels stay on one line inside their padding: a narrow table scrolls, a tight row takes the space from its text
     const whole = el => {
@@ -202,9 +239,7 @@ async function checkComponents() {
         for (const el of get('labels').querySelectorAll('.badge, .btn, a')) assert(whole(el), name + ' broke ' + el.textContent);
     }
 
-    app.html(app.table([[app.badge('Active')], ['Text']], { id: 'rows' }) + app.alert(app.div('Text'), { id: 'alert', type: 'danger' }));
-    const [withBadge, withText] = get('rows-table').rows;
-    assert(withBadge.offsetHeight === withText.offsetHeight, 'Badge stretched the table row');
+    app.html(app.alert(app.div('Text'), { id: 'alert', type: 'danger' }));
     assert(getComputedStyle(get('alert').firstChild).color === getComputedStyle(get('alert')).color, 'Markup lost the alert color');
 
     const section = document.querySelector('.sidebar-section');

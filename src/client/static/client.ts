@@ -1193,7 +1193,7 @@ class ClientApp {
         const normalizedOptions = this.normalizeOptions(options);
         this.processEvent(normalizedOptions, 'spinner');
         const attrs = this.buildAttrs(normalizedOptions, 'spinner');
-        return `<div${attrs}></div>`;
+        return `<span${attrs}></span>`;
     }
 
     /** Create a table */

@@ -589,19 +589,21 @@ ol {
 }
 
 /* === Badge === */
+/* As tall as the text line around it, so it never stretches one. A single digit makes a circle. */
 .badge {
-    --badge-size: calc(1lh + var(--space-s));
     display: inline-block;
     flex-shrink: 0;
     width: fit-content;
     height: fit-content;
-    min-width: var(--badge-size);
-    min-height: var(--badge-size);
+    min-width: 1lh;
     max-width: 100%;
-    padding: calc(var(--space-s) / 2) var(--space-s);
+    padding-inline: calc((1lh - 1ch) / 2);
+    vertical-align: top;
     text-align: center;
-    font-size: 0.75rem;
+    font-size: calc(0.5rem + 1lh / 6); /* 12 px in body text. Follows the line, Safari caches lh by font size */
     font-weight: 600;
+    line-height: max(1lh, 1.3em); /* The parent's line, more for a larger font of its own */
+    letter-spacing: normal;
     border-radius: 100vw;
     background: var(--bg-secondary);
     color: var(--text-secondary);
@@ -835,8 +837,9 @@ pre code {
 }
 
 .table th {
-    font-size: 0.875rem;
+    font-size: max(0.75rem, 0.875em);
     font-weight: 600;
+    line-height: 1lh; /* The table's line: the header is as tall as the rows */
     color: var(--text);
     background: var(--bg-secondary);
 }
@@ -851,7 +854,6 @@ pre code {
 
 .table img { vertical-align: middle; }
 .table :where(.btn, .badge) { white-space: nowrap; } /* A narrow table scrolls */
-.table .badge { vertical-align: top; margin-block: -0.0625rem; } /* 26 px in a 24 px line: keeps the row height */
 
 /* === Tabs === */
 .tabs {
@@ -922,10 +924,16 @@ pre code {
 body:has(.modal[open]) { overflow: hidden; }
 
 /* === Spinner === */
+/* Fills the text line around it together with its margins. The font size is the ring size: 20 px in body text. */
 .spinner {
-    width: 20px;
-    height: 20px;
-    border: 3px solid var(--border);
+    display: inline-block;
+    flex-shrink: 0;
+    width: 1em;
+    height: 1em;
+    margin: 0.1em;
+    vertical-align: top;
+    font-size: calc(1lh / 1.2);
+    border: 0.15em solid var(--border);
     border-top-color: var(--primary);
     border-radius: 50%;
     animation: spin 1s linear infinite;
