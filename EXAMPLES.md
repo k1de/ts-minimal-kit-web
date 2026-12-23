@@ -345,7 +345,7 @@ this.overlay(content); // Fixed layer above the page, '' clears it
 this.get('status'); // HTMLElement or null
 this.updateText('status', 'Ready');
 this.updateHtml('status', this.badge('Ready'));
-this.toggle('status'); // Or pass true / false
+this.toggle('status'); // Or pass true / false. To start hidden: { id: 'status', hidden: true }
 this.on('status', 'click', () => this.refresh());
 const id = this.generateId('card'); // 'card-1', 'card-2', ...
 

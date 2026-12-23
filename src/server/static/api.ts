@@ -3,7 +3,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { compressors, getEncoding, varyWithEncoding } from './compress.js';
 
-type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => void | Promise<void>;
+export type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => void | Promise<void>;
 
 class BodyError extends Error {
     constructor(readonly status: 400 | 413, message: string) {
@@ -90,7 +90,7 @@ export class ApiRouter {
      *  Process Data to string
      */
     private normalizeData(data?: object | string): string | undefined {
-        return typeof data === 'string' || data === undefined ? data : JSON.stringify(data)
+        return typeof data === 'string' || data === undefined ? data : JSON.stringify(data);
     }
 
     /**
@@ -186,7 +186,13 @@ export class ApiRouter {
     /**
      * Send compressed JSON response
      */
-    async jsonZip(req: IncomingMessage, res: ServerResponse, data?: object | string, status: number = 200, headers?: Record<string, string>): Promise<void> {
+    async jsonZip(
+        req: IncomingMessage,
+        res: ServerResponse,
+        data?: object | string,
+        status: number = 200,
+        headers?: Record<string, string>
+    ): Promise<void> {
         const normalizedData = this.normalizeData(data);
         const encoding = normalizedData ? getEncoding(req) : null;
         const body = encoding && normalizedData ? await compressors[encoding](Buffer.from(normalizedData)) : normalizedData;
@@ -236,13 +242,13 @@ export class ApiRouter {
      * Send 401 Unauthorized
      */
     unauthorized(res: ServerResponse, realm?: string, data?: object | string): void {
-        const headers: Record<string, string> = {}
+        const headers: Record<string, string> = {};
 
         if (realm) {
             headers['WWW-Authenticate'] = `Basic realm="${realm}"`;
         }
 
-        this.json(res, data ?? { error: 'Unauthorized' }, 401, headers)
+        this.json(res, data ?? { error: 'Unauthorized' }, 401, headers);
     }
 
     /**
@@ -281,8 +287,8 @@ export class ApiRouter {
             },
             close: (): void => {
                 if (open()) res.end();
-            }
-        }
+            },
+        };
     }
 
     /**

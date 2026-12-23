@@ -40,7 +40,7 @@ export const compressibleTypes = new Set([
 export function getEncoding(req: IncomingMessage): keyof typeof compressors | null {
     const weights = new Map<string, number>();
     for (const entry of (req.headers['accept-encoding'] ?? '').toLowerCase().split(',')) {
-        const [name, ...params] = entry.split(';').map(part => part.trim());
+        const [name, ...params] = entry.split(';').map((part) => part.trim());
         if (!name) continue;
         const q = /^q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.exec(params.join(';'));
         weights.set(name, params.length ? Number(q?.[1] ?? 0) : 1);

@@ -67,6 +67,8 @@ const build = (name, options = {}, content = 'Text') => {
     Object.assign(app, { mainContainer: page, overlayContainer: page, bindings: new Map(), menuStyles: {}, bindingCounter: 0, elementIdCounter: 0 });
     return builders[name](options, content);
 };
+/** Tags with their attributes in any order */
+const read = html => parse(html).map(el => [el.tagName, el.attrs]);
 const eachBuilder = (title, check) => test(title, async t => {
     for (const name of Object.keys(builders)) await t.test(name, t => check(name, t));
 });
@@ -97,12 +99,11 @@ eachBuilder('common options reach one element, escaped, and stay unchanged', nam
     assert.deepEqual(options, given);
 });
 
-eachBuilder('attrs override defaults instead of repeating them', name => {
+eachBuilder('attrs neither repeat nor remove defaults', name => {
     const [target] = parse(build(name, { 'data-mark': 'x' })).filter(el => 'data-mark' in el.attrs);
     const { id, class: _class, style, 'data-mark': _mark, 'data-kit-bind': _bind, ...attrs } = target.attrs;
     parse(build(name, { attrs }));
     const missing = Object.fromEntries(Object.keys(attrs).map(key => [key, undefined]));
-    const read = html => parse(html).map(el => [el.tagName, el.attrs]);
     assert.deepEqual(read(build(name, { attrs: missing })), read(build(name)), 'A missing attribute removed a default');
 });
 
@@ -110,6 +111,19 @@ test('attrs of items do not repeat attributes', () => {
     const attrs = { type: 'submit', href: '#own', role: 'none', tabindex: 1 };
     const items = [{ text: 'A', attrs }];
     for (const view of [() => app.dropdown('Menu', items), () => menu(app => app.nav({ items })), () => menu(app => app.sidebar({ sections: [{ items }] }))]) parse(view());
+});
+
+test('attrs override defaults, options override attrs', () => {
+    const defaults = {
+        button: ['type'], icon: ['aria-hidden'], image: ['alt', 'loading'], input: ['type', 'aria-describedby'], link: ['rel'],
+        nav: ['href'], progress: ['max'], radioGroup: ['role'], sidebar: ['href'], tabs: ['aria-label'],
+    };
+    for (const [name, keys] of Object.entries(defaults)) for (const key of keys) {
+        const values = options => parse(build(name, options)).map(el => String(el.attrs[key])).filter(value => /attrs|option/.test(value));
+        assert.match(values({ attrs: { [key]: 'attrs' } }).join(), /^(\S+ )?attrs( \S+)?$/, `${name}: ${key}`);
+        if (name === 'button') continue; // Its option type is a color
+        assert.match(values({ attrs: { [key]: 'attrs' }, [key]: 'option' }).join(), /^(\S+ )?option( \S+)?$/, `${name}: ${key}`);
+    }
 });
 
 eachBuilder('missing options leave no trace', name => {
@@ -122,7 +136,7 @@ eachBuilder('missing options leave no trace', name => {
     }
     const keys = ['id', 'title', 'role', 'hidden', 'tabindex', 'aria-label', 'data-mark', 'className', 'style', 'attrs', 'onclick', 'onchange'];
     for (const value of [undefined, null]) {
-        assert.equal(build(name, Object.fromEntries(keys.map(key => [key, value]))), plain);
+        assert.deepEqual(read(build(name, Object.fromEntries(keys.map(key => [key, value])))), read(plain));
         assert.doesNotMatch(build(name, { value, placeholder: value, disabled: value, checked: value, selected: value }), /undefined|null/);
     }
 });
@@ -170,7 +184,10 @@ test('icons stand in one group each and are hidden from assistive technology unt
     for (const outline of Object.values(icons)) assert.match(outline, /^<path d="M[\d\s.,a-zA-Z-]+"\/>$/);
     const attrs = options => parse(app.icon('', options))[0].attrs;
     assert.deepEqual(attrs(), { 'aria-hidden': 'true', class: 'icon' });
-    assert.deepEqual(attrs({ 'aria-label': 'Mail' }), { role: 'img', 'aria-label': 'Mail', class: 'icon' });
+    for (const name of ['aria-label', 'aria-labelledby']) {
+        assert.deepEqual(attrs({ [name]: 'mail' }), { role: 'img', [name]: 'mail', class: 'icon' });
+        assert.deepEqual(attrs({ [name]: 'mail', role: 'note', 'aria-hidden': false }), { role: 'note', [name]: 'mail', 'aria-hidden': 'false', class: 'icon' });
+    }
     const svg = '<svg viewBox="0 0 16 16"></svg>';
     assert.equal(app.icon(svg), `<span aria-hidden="true" class="icon">${svg}</span>`);
 });

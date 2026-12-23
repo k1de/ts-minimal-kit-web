@@ -6,6 +6,7 @@ import { promises as fs } from 'node:fs';
 import { join, extname, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { api } from './api.js';
+import type { Handler } from './api.js';
 import { compressors, compressibleTypes, getEncoding, varyWithEncoding } from './compress.js';
 
 // CLI arguments (highest priority)
@@ -33,12 +34,9 @@ const ALLOWED_HOSTS = ((typeof args['allowed-hosts'] === 'string' && args['allow
 const CHECK_HOST = (HOST !== undefined && isLoopback(HOST)) || ALLOWED_HOSTS.length > 0;
 const hostAllowed = (url: URL) => !CHECK_HOST || isLoopback(url.hostname) || ALLOWED_HOSTS.includes(url.hostname);
 
-// Types
-type HookFn = (req: IncomingMessage, res: ServerResponse, url: URL) => void | Promise<void>;
-
 const hooks = {
-    before: [] as HookFn[], // Pre-processing hooks
-    after: [] as HookFn[], // Post-processing hooks
+    before: [] as Handler[], // Pre-processing hooks
+    after: [] as Handler[], // Post-processing hooks
 };
 
 // MIME types
@@ -114,7 +112,10 @@ async function exactPath(root: string, path: string): Promise<string> {
     for (const name of path.split(sep)) {
         const next = await fs.realpath(join(real, name));
         // A symlink leads elsewhere, another spelling does too: only the folder tells them apart
-        if (next !== join(real, name) && !(await fs.readdir(real)).some((entry) => entry === name || entry.normalize() === name)) {
+        if (
+            next !== join(real, name) &&
+            !(await fs.readdir(real)).some((entry) => entry === name || entry.normalize() === name)
+        ) {
             throw new Error('Not public');
         }
         real = next;
@@ -183,7 +184,7 @@ function isApiPath(pathname: string): boolean {
 // Run hooks safely (never throws)
 // stopOnError: a throwing hook stops the chain and false is returned
 async function runHooks(
-    hooks: HookFn[],
+    hooks: Handler[],
     req: IncomingMessage,
     res: ServerResponse,
     url: URL,

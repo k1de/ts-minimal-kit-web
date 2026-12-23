@@ -35,7 +35,7 @@ async function checkComponents() {
 
     app.html(app.dropdown('Actions', [
         { text: 'Skip', hidden: true }, { text: 'First' }, { text: 'Skip', disabled: true },
-        { text: 'Skip', className: 'hidden' }, { text: 'Last' },
+        { text: 'Skip', style: { display: 'none' } }, { text: 'Last' },
     ], { id: 'actions' }));
     const trigger = get('actions-btn');
     const menu = get('actions-menu');
@@ -321,6 +321,8 @@ async function checkComponents() {
     }
     app.html(app.stack([app.checkbox({ label: 'Some long text '.repeat(9) }), app.radioGroup({ name: 'size', options: [{ value: 's', text: 'Some long text '.repeat(9) }] })], { style: { width: 300 } }));
     for (const box of document.querySelectorAll('#main input')) assert(box.offsetWidth === 16 && box.offsetHeight === 16, `A long label squeezed its ${box.type} to ${box.offsetWidth}px`);
+    app.html(app.checkbox({ label: 'Other' + app.input({ id: 'other' }) }));
+    assert(get('other').offsetWidth > 100, `A field in the label of a checkbox is ${get('other').offsetWidth}px wide`);
 
     // Styles of an app reach what they reach in CSS
     const picture = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>');
@@ -509,6 +511,22 @@ async function checkComponents() {
         assert(getComputedStyle(get('apart')).columnGap === '16px', className + ' with an icon ignores utilities');
         if (className !== 'btn') assert(same(between(plain, plain.nextSibling), 0), className + ' broke a word with inline markup');
     }
+
+    // A gap keeps the smallest width of a component, a turned one stays in the center
+    const widths = [{}, { gap: 0 }].map(options => {
+        app.html(app.dropdown('Menu', [{ text: 'A' }], { id: 'small', ...options }));
+        app.toggle('small-menu', true);
+        const menu = get('small-menu').offsetWidth;
+        app.modal('A', options);
+        const modal = document.querySelector('.modal').offsetWidth;
+        app.closeModal();
+        return `${menu} and ${modal}`;
+    });
+    assert(widths[0] === widths[1], `A gap changed the width of a menu and a modal from ${widths.join(' to ')}`);
+    app.html(app.card('A', { id: 'turned', className: ['fixed', 'center'], style: { transform: 'rotate(45deg)' } }));
+    const { left, right, top, bottom } = get('turned').getBoundingClientRect();
+    const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+    assert(same(x, document.documentElement.clientWidth / 2) && same(y, innerHeight / 2), `A turned card is centered at ${x}, ${y}`);
 
     // Ghost buttons keep their type, signs drawn with color alone keep it in forced colors or follow the text
     app.html(app.button('Text', { id: 'ghost', type: 'danger', className: 'btn-ghost' }) + app.div(app.badge('') + app.spinner() + app.progress(1), { id: 'signs' }));

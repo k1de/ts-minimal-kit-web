@@ -436,7 +436,7 @@ ol {
 
 /* === Forms === */
 
-.field:has(> :is(input, select, textarea):is([hidden], .hidden, [type="hidden"])) { display: none; }
+.field:has(> :is(input, select, textarea):is([hidden], [type="hidden"])) { display: none; }
 
 .label {
     width: fit-content;
@@ -512,16 +512,16 @@ ol {
     align-items: center;
 }
 
-.checkbox input,
-.radio input {
+.checkbox > input,
+.radio > input {
     flex-shrink: 0;
     width: 1rem;
     height: 1rem;
     accent-color: var(--primary);
 }
 
-.checkbox label,
-.radio label {
+.checkbox > label,
+.radio > label {
     color: var(--text);
 }
 

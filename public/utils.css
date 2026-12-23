@@ -1,13 +1,12 @@
-/* Display & Visibility */
-.hidden { display: none !important; }
+/* Display */
 .block { display: block; }
 .inline-block { display: inline-block; }
 
 /* Layout */
-.stack { display: flex; flex-direction: column; min-width: 0; }
+.stack { display: flex; flex-direction: column; }
 :where(.stack:is(.modal, .scroll-y, .overflow-auto)) > * { flex-shrink: 0; } /* It scrolls instead of squeezing its children */
 :where(.stack, .stack > .dropdown) > :where(.btn, a) { width: fit-content; }
-:where(.grid, .flex, .stack) > * { min-width: 0; }
+:where(.stack), :where(.grid, .flex, .stack) > * { min-width: 0; }
 :where(:is(.flex, .stack):not(.items-center, .items-end, [style*="align-items"]) > :is(img, canvas)) { align-self: flex-start; } /* Not stretched out of proportion */
 
 .flex { display: flex; flex-wrap: wrap; }
@@ -100,9 +99,9 @@
 .right-0 { right: 0; } .right-s { right: var(--space-s); } .right-m { right: var(--space-m); } .right-l { right: var(--space-l); }
 
 /* Centering */
-.center-x { left: 50%; transform: translateX(-50%); }
-.center-y { top: 50%; transform: translateY(-50%); }
-.center, .center-x.center-y { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.center-x { left: 50%; translate: -50% 0; }
+.center-y { top: 50%; translate: 0 -50%; }
+.center, .center-x.center-y { top: 50%; left: 50%; translate: -50% -50%; }
 
 /* Z-index */
 .z-low { z-index: 10; }
