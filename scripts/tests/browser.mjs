@@ -11,6 +11,13 @@ async function checkComponents() {
     const app = window.showcaseApp;
     const get = id => document.getElementById(id);
     const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    /** For what the browser reports a task later */
+    const until = async (check, message) => {
+        for (const start = performance.now(); !check();) {
+            assert(performance.now() - start < 2000, message);
+            await new Promise(resolve => setTimeout(resolve));
+        }
+    };
     const word = 'long'.repeat(60);
     app.html(app.card(
         app.input({ label: word, id: 'name' }) +
@@ -50,11 +57,70 @@ async function checkComponents() {
     const outer = get('outer-menu');
     get('outer-btn').focus();
     outer.showPopover();
-    outer.dispatchEvent(new ToggleEvent('toggle', { oldState: 'closed', newState: 'open' })); // The browser sends it a task later
-    assert(get('outer-btn').ariaExpanded === 'true' && outer.style.top !== '', 'Dropdown opened from code');
+    await until(() => get('outer-btn').ariaExpanded === 'true' && outer.style.top !== '', 'Dropdown opened from code');
     assert(document.activeElement === get('outer-btn'), 'Opening from code moved focus');
     outer.hidePopover();
     assert(get('outer-btn').ariaExpanded === 'false', 'Dropdown closed from code');
+    for (const [visible, shown] of [[true, true], [true, true], [false, false], [undefined, true], [undefined, false]]) {
+        outer.style.top = '';
+        app.toggle('outer-menu', visible);
+        const state = [outer.matches(':popover-open'), outer.offsetHeight > 0, get('outer-btn').ariaExpanded === 'true'];
+        assert(state.every(value => value === shown), 'toggle() does not change the menu at once');
+        if (visible === undefined && shown) assert(outer.style.top, 'A menu opened by toggle() has no place yet');
+    }
+
+    // The card around does not take the clicks of a dropdown, even of a removed one. The page hears them all
+    const heard = [];
+    const listen = event => heard.push(event.target.id);
+    document.addEventListener('click', listen);
+    app.html(app.card(app.dropdown('Menu', [{ text: 'One', onclick: () => app.updateHtml('around', 'Done') }], { id: 'gone' }), { id: 'around', onclick: () => heard.push('card') }));
+    for (const id of ['gone-btn', 'gone-menu-item-0', 'around']) get(id).click();
+    document.removeEventListener('click', listen);
+    assert(String(heard) === 'gone-btn,gone-menu-item-0,card,around', 'Clicks of a dropdown in a card: ' + heard);
+
+    app.html(app.div('', { id: 'above' }) + app.div(app.spacer(40), { id: 'details', hidden: true }) +
+        app.accordion([{ title: 'More', content: 'Text' }], { id: 'faq' }) + app.dropdown('Menu', [{ text: 'One' }], { id: 'moved' }));
+    get('moved-btn').click();
+    const distance = () => get('moved-menu').getBoundingClientRect().top - get('moved-btn').getBoundingClientRect().bottom;
+    const before = distance();
+    for (const move of [
+        () => app.updateHtml('above', app.spacer(90)),
+        () => app.toggle('details', true),
+        () => document.querySelector('#faq summary').click(),
+    ]) {
+        const { top } = get('moved-btn').getBoundingClientRect();
+        move();
+        await until(() => distance() === before, 'The menu stayed behind when its button moved: ' + move);
+        assert(get('moved-btn').getBoundingClientRect().top > top, 'The button did not move: ' + move);
+    }
+
+    const picked = [];
+    app.html(app.radioGroup({
+        id: 'size', name: 'size', onchange: el => picked.push(el.value),
+        options: [{ value: 's', text: 'S' }, { value: 'other', text: 'Other ' + app.input({ id: 'own-size', name: 'size' }) }],
+    }));
+    get('size-other').click();
+    get('own-size').dispatchEvent(new Event('change', { bubbles: true }));
+    assert(String(picked) === 'other', 'Radio group handler: ' + picked);
+
+    let next = 0;
+    app.html(app.text('Sort by ' + app.dropdown('Name', [{ text: 'Date' }], { id: 'sort' }) + app.span(', then size', { id: 'then' })) + app.button('Next', { id: 'next', onclick: () => next++ }));
+    get('next').click();
+    get('sort-btn').click();
+    assert(next === 1 && get('sort-menu').offsetHeight > 0 && get('sort-btn').closest('p'), 'Dropdown inside a paragraph');
+    const space = get('then').getBoundingClientRect().left - get('sort-btn').getBoundingClientRect().right;
+    assert(Math.abs(space) < 1, 'Space after a dropdown in a text');
+    app.toggle('sort', false);
+    assert(!get('sort-menu').offsetHeight, 'A menu stayed after its button was hidden');
+    app.toggle('sort', true);
+    get('sort').remove();
+    assert(!get('sort-menu'), 'A menu stayed after its button was removed');
+
+    app.html(app.select({ id: 'many', options: [], attrs: { multiple: true } }) + app.select({ id: 'rows', options: [], attrs: { size: 5 } }) + app.select({ id: 'one', options: [] }));
+    assert(get('many').offsetHeight > 60 && get('rows').offsetHeight > 60 && get('one').offsetHeight === 36, 'A list collapsed to one line');
+    const style = { fontSize: 28 };
+    app.html(app.select({ id: 'select', options: [], style }) + app.input({ id: 'input', style }));
+    assert(get('select').offsetHeight === get('input').offsetHeight, 'A select cuts off a larger font');
 
     const content = app.card(app.text(word) + app.button('OK'), { gap: 8, id: 'content' });
     app.modal(content, { gap: 8, style: { maxHeight: 100 } });
@@ -66,10 +132,16 @@ async function checkComponents() {
         return event.defaultPrevented;
     };
     assert(!escape(), 'Regular modal intercepted Escape');
+    app.modal(app.div('Wide', { style: { width: innerWidth * 0.9 - 50 } }));
+    const full = document.querySelector('#modal dialog');
+    assert(full.scrollWidth === full.clientWidth, 'A wide dialog scrolls before it fills 90% of the screen');
+    app.modal(app.text('Long text '.repeat(200)), { style: { maxWidth: 640 } });
+    assert(document.querySelector('#modal dialog').offsetWidth === 640, 'Own dialog width');
     app.closeModal();
 
     let clicks = 0;
-    app.modal(app.heading('Required') + app.dropdown('Actions', [{ text: 'OK' }], { id: 'inner' }), {
+    let chosen = 0;
+    app.modal(app.heading('Required') + app.dropdown('Actions', [{ text: 'OK', onclick: () => chosen++ }], { id: 'inner' }), {
         id: 'required', block: true, gap: 8, style: { transform: 'translateZ(0)' }, onclick: () => clicks++,
     });
     const dialog = get('required');
@@ -78,6 +150,10 @@ async function checkComponents() {
     assert(get('inner-btn').ariaExpanded === 'true', 'Dropdown did not open');
     escape();
     assert(get('inner-btn').ariaExpanded === 'false' && dialog.open && escape(), 'Escape inside dropdown');
+    get('inner-btn').click();
+    get('inner-menu-item-0').click();
+    assert(chosen === 1 && clicks === 0, 'A dropdown clicked what is around it');
+    dialog.querySelector('h2').click();
     assert(clicks === 1, 'Dialog missed its content click');
     const seen = [];
     const watch = event => seen.push(event.target);
@@ -121,6 +197,22 @@ async function checkComponents() {
     keep.click();
     document.removeEventListener('click', record);
     assert(targets.length === 3 && targets[2] === keep, 'Toast click after modal close');
+
+    // An override of closeModal() hears only of real dialogs
+    let closed = 0;
+    const { closeModal } = app;
+    app.closeModal = () => { closed++; closeModal.call(app); };
+    app.modal('First');
+    assert(!closed, 'modal() closed a dialog that was not there');
+    app.modal('Second');
+    app.closeModal();
+    assert(closed === 2, 'closeModal() calls: ' + closed);
+    delete app.closeModal;
+
+    app.modal('Text', { id: 'ordinary' });
+    for (const type of ['pointerdown', 'click']) get('ordinary').dispatchEvent(new PointerEvent(type, { bubbles: true, detail: 1 }));
+    assert(!get('ordinary').open, 'A click on the backdrop did not close the dialog');
+    app.closeModal();
 
     let taps = 0;
     app.modal(app.text('Tap', { id: 'tap-text' }), { onclick: () => taps++ });
@@ -170,6 +262,142 @@ async function checkComponents() {
     const narrow = get('canvas');
     assert(narrow.offsetWidth === 140 && narrow.offsetHeight === 70, 'Canvas overflow or distortion');
     assert(narrow.width === 200 && narrow.height === 100, 'Canvas resolution changed');
+
+    // An id names the whole component, wrapper included. A dropdown lets its button take part in the layout
+    app.html(app.stack([
+        app.flex([app.dropdown('Menu', [{ text: 'One' }], { id: 'right', className: 'ml-auto' })], { id: 'row' }),
+        app.dropdown('Menu', [], { id: 'wide', className: 'w-full' }),
+        app.input({ id: 'a', label: 'A' }), app.checkbox({ id: 'b', label: 'B' }), app.table(['C'], { id: 'c' }), app.dropdown('D', [], { id: 'd' }),
+        app.separator('m', { id: 'line', style: { borderTopWidth: 4 } }),
+    ], { id: 'stack', gap: 10, style: { width: 300 } }));
+    assert(get('right-btn').getBoundingClientRect().right === get('row').getBoundingClientRect().right, 'Dropdown is not on the right');
+    assert(get('wide-btn').offsetWidth === 300 && get('d-btn').offsetWidth < 100, 'Dropdown width in a stack');
+    assert(get('b-input').checked === false && get('c-table').tagName === 'TABLE' && get('c-table-body').rows.length === 1, 'Parts lost their ids');
+    for (const id of ['a', 'b', 'c', 'd']) {
+        const before = get('stack').offsetHeight;
+        const element = get(id + '-btn') ?? get(id).closest('#stack > *');
+        const taken = element.offsetHeight + 10;
+        app.toggle(id, false);
+        assert(get('stack').offsetHeight === before - taken, 'Hidden element leaves a gap: ' + id);
+        app.toggle(id, true);
+        assert(get('stack').offsetHeight === before, 'Element did not come back: ' + id);
+        if (id === 'a') continue; // A field has its own id, its label stays
+        get(id).remove();
+        assert(get('stack').offsetHeight === before - taken && !document.querySelector(`[id^="${id}-"]`), 'Removed element left something: ' + id);
+    }
+    const { marginTop, borderTop } = getComputedStyle(get('line'));
+    assert(marginTop === '16px' && borderTop.startsWith('4px solid'), 'A style replaced the separator: ' + marginTop + ' ' + borderTop);
+
+    // Images keep their proportions and one given side, a list of cards scrolls, short text keeps its words
+    const photo = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"/>');
+    const tall = app.div('', { style: { height: 200 } });
+    for (const [options, expected] of [[{ width: 100 }, '100x50'], [{ height: 40 }, '80x40'], [{ style: { height: 40 } }, '80x40'], [{}, '320x160'], [{ width: 800, height: 400 }, '320x160']]) {
+        const image = app.image(photo, { ...options, id: 'photo' });
+        for (const html of [image, app.stack(image), app.flex([image, tall]), app.flex([image, tall], { className: 'items-center' }), app.flex([image], { direction: 'col' })]) {
+            app.html(app.div(html, { style: { width: 320 } }));
+            await get('photo').decode();
+            const { offsetWidth, offsetHeight } = get('photo');
+            assert(`${offsetWidth}x${offsetHeight}` === expected, `Image ${JSON.stringify(options)} is ${offsetWidth}x${offsetHeight}, not ${expected}`);
+        }
+    }
+    assert(getComputedStyle(get('photo')).objectFit === 'contain', 'An image too wide for its height is distorted');
+    for (const item of [app.card(app.text('Text') + app.text('Text'), { gap: 's' }), app.accordion([{ title: 'One', content: 'Text' }])]) {
+        for (const scroll of [{ className: 'scroll-y', style: { height: 200 } }, { style: { height: 200, overflow: 'auto' } }]) {
+            app.html(app.div(item.repeat(9), { id: 'list', gap: 's', ...scroll }));
+            const first = get('list').firstChild;
+            assert(first.scrollHeight <= first.clientHeight && get('list').scrollHeight > 200, 'A list squeezed its items instead of scrolling: ' + first.className);
+        }
+    }
+    // A card of a fixed height leaves the scrolling to the list inside it
+    app.html(app.card(app.heading('Log') + app.div(app.text('Line').repeat(40), { id: 'log', className: 'scroll-y' }) + app.input({ id: 'last' }), { id: 'box', gap: 's', style: { height: 300 } }));
+    assert(get('log').scrollHeight > get('log').clientHeight, 'A list inside a card does not scroll');
+    assert(get('last').getBoundingClientRect().bottom < get('box').getBoundingClientRect().bottom, 'A list pushed the field out of its card');
+    for (const item of [app.span('Address:'), app.heading('Address:', 3), app.link('Address:', { href: '#' }), app.code('Address'), app.checkbox({ label: 'Address' }), app.radioGroup({ name: 'place', options: [{ value: 'a', text: 'Address' }] }), app.image(photo, { width: 48 }), app.canvas({ width: 80, height: 40 })]) {
+        const [alone, squeezed] = ['', app.text('Some long text '.repeat(9))].map(text => {
+            app.html(app.flex([item, text], { id: 'row', className: 'flex-nowrap', style: { width: 300 } }));
+            return get('row').firstChild.offsetWidth;
+        });
+        assert(alone === squeezed && get('row').scrollWidth === 300, `A long text squeezed ${item} from ${alone}px to ${squeezed}px`);
+    }
+    app.html(app.stack([app.checkbox({ label: 'Some long text '.repeat(9) }), app.radioGroup({ name: 'size', options: [{ value: 's', text: 'Some long text '.repeat(9) }] })], { style: { width: 300 } }));
+    for (const box of document.querySelectorAll('#main input')) assert(box.offsetWidth === 16 && box.offsetHeight === 16, `A long label squeezed its ${box.type} to ${box.offsetWidth}px`);
+
+    // Styles of an app reach what they reach in CSS
+    const picture = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>');
+    for (const [direction, width] of [['row', 200], ['col', 100]]) for (const [alignItems, place] of [['center', 30], ['end', 60]]) {
+        app.html(app.flex([app.image(picture, { id: 'picture', width: 40, height: 40 }), app.div('', { style: { width: 100, height: 100 } })], { id: 'row', gap: 0, direction, style: { width, alignItems } }));
+        const [image, box] = [get('picture'), get('row')].map(el => el.getBoundingClientRect());
+        assert((direction === 'row' ? image.top - box.top : image.left - box.left) === place, `An image in a ${direction} ignores alignItems: ${alignItems}`);
+    }
+    app.html(app.select({ id: 'roomy', options: [{ value: 'a', text: 'Text' }], style: { padding: 16 } }) +
+        app.card(app.text('One', { id: 'airy' }) + app.button('OK', { id: 'calm' }), { style: 'line-height: 2.5' }));
+    const { paddingTop, paddingBottom } = getComputedStyle(get('roomy')); // Safari has none
+    assert(get('roomy').clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom) >= 14, 'A select with padding of its own cuts off its text');
+    assert(get('airy').offsetHeight === 40 && get('calm').offsetHeight === 36, 'The line of a card reaches its text, not its button');
+    app.html([1, 2, 3, 4, 5, 6].map(level => app.heading('One', level)).join(''));
+    for (const { tagName, offsetHeight } of get('main').children) {
+        const size = { H1: 28, H2: 20, H3: 16 }[tagName] ?? 14;
+        assert(offsetHeight === size + 8, `The line of ${tagName} is ${offsetHeight}px`);
+    }
+
+    // Tabs follow a click and the arrows
+    let current;
+    let changes = 0;
+    app.html(app.tabs(['A', 'B', 'C'].map(label => ({ label, content: label })), { id: 'views', onchange: el => { current = el.dataset.activeIndex; changes++; } }));
+    const shown = () => [...document.querySelectorAll('#views > .tab-panel:not([hidden])')].map(panel => panel.textContent).join();
+    get('views-tab-2').click();
+    assert(shown() === 'C' && current === '2', 'A click did not switch the tab');
+    get('views-tab-2').click();
+    assert(changes === 2, 'A click on the open tab went unnoticed');
+    get('views-tab-2').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    assert(shown() === 'A' && current === '0' && document.activeElement === get('views-tab-0'), 'An arrow did not switch the tab');
+
+    get('views-tab-2').click();
+    get('views-tab-2').focus();
+    app.toggle('views-tab-1', false);
+    for (const [key, panel] of [['ArrowLeft', 'A'], ['ArrowRight', 'C'], ['ArrowRight', 'A'], ['End', 'C'], ['Home', 'A']]) {
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        assert(shown() === panel && document.activeElement.textContent === panel, key + ' does not skip a hidden tab');
+    }
+
+    // Only a button of the type submit sends the form around it
+    let sent = 0;
+    app.html('<form id="form">' + app.dropdown('Menu', [{ text: 'One' }], { id: 'pick' }) + app.button('Own', { id: 'own', onclick() {} }) +
+        app.button('Wired later', { id: 'wired' }) + app.button('Send', { id: 'send', attrs: { type: 'submit' } }) + '</form>');
+    get('form').onsubmit = event => { event.preventDefault(); sent++; };
+    for (const id of ['pick-btn', 'pick-menu-item-0', 'own', 'wired']) get(id).click();
+    assert(sent === 0, 'A button sent the form unasked');
+    get('send').click();
+    assert(sent === 1, 'A submit button did not send the form');
+
+    app.html(app.dropdown('Menu', [{ text: 'One' }, { text: 'Two' }], { id: 'hovered' }));
+    get('hovered-btn').click();
+    // A page cannot move the pointer: a class of the same weight stands in for :hover
+    const rules = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).filter(rule => rule.selectorText?.includes(':hover'));
+    const selectors = rules.map(rule => rule.selectorText);
+    rules.forEach(rule => { rule.selectorText = rule.selectorText.replaceAll(':hover', '.under-mouse'); });
+    const mine = document.head.appendChild(document.createElement('style'));
+    for (const id of ['hovered-menu-item-1', 'hovered-btn']) {
+        const el = get(id);
+        const paint = () => { el.getAnimations().forEach(animation => animation.finish()); return getComputedStyle(el).background; };
+        const plain = paint();
+        el.classList.add('under-mouse');
+        assert(paint() !== plain, id + ' is not highlighted under the mouse');
+        mine.textContent = `.${el.classList[0]}.under-mouse { background: rgb(1, 2, 3) }`;
+        assert(paint().startsWith('rgb(1, 2, 3) none'), id + ' ignores the hover style of an app');
+        el.classList.remove('under-mouse');
+    }
+    mine.remove();
+    rules.forEach((rule, i) => { rule.selectorText = selectors[i]; });
+    get('hovered-menu-item-0').click();
+    assert(!get('hovered-menu').matches(':popover-open'), 'An item left the menu open');
+
+    // One class of the app is enough to restyle all cells
+    const cells = document.head.appendChild(document.createElement('style'));
+    cells.textContent = '.table td { border-bottom: 2px solid red }';
+    app.html(app.table(['A', 'B'], { id: 'cells' }));
+    assert([...document.querySelectorAll('#cells td')].every(cell => getComputedStyle(cell).borderBottomWidth === '2px'), 'The last row ignores the styles of the app');
+    cells.remove();
 
     // Badges, icons and spinners take the height of the line they stand in, a single digit is a circle
     const size = el => el.getBoundingClientRect();
@@ -230,6 +458,10 @@ async function checkComponents() {
 
     // A spinner and a progress bar are drawn in the color of the text or of their type
     app.html(app.div(app.spinner() + app.progress(40), { id: 'text-color', style: { color: 'rgb(1, 2, 3)' } }) + app.spinner({ type: 'danger' }) + app.progress(6.4, { id: 'bar', type: 'danger', max: 10 }));
+    for (const value of ['0', '6.4']) {
+        app.setVal('bar', value);
+        assert(app.val('bar') === value, 'val() of a progress bar is not the string ' + value);
+    }
     for (const el of get('text-color').children) assert(getComputedStyle(el).color === 'rgb(1, 2, 3)', el.className + ' has a color of its own');
     assert(getComputedStyle(document.querySelector('.spinner-danger')).borderTopColor === 'rgb(224, 49, 49)', 'Spinner lost its type color');
     assert(getComputedStyle(get('bar')).color === 'rgb(224, 49, 49)' && get('bar').offsetHeight === 8 && get('bar').position === 0.64, 'Progress bar');
@@ -246,7 +478,7 @@ async function checkComponents() {
     app.html(app.flex(Object.values(controls), { id: 'controls' }) + app.tabs([{ label: 'Text', content: '' }]) +
         app.table([['Text'], ...Object.values(controls).map(html => [html])], { id: 'rows' }));
     const height = size(document.querySelector('.nav-item')).height;
-    [...get('controls').children].forEach((el, i) => assert(same(size(el).height, height), `${Object.keys(controls)[i]} is ${size(el).height}px, not ${height}`));
+    [...get('controls').children].map(el => el.matches('.dropdown') ? el.firstChild : el).forEach((el, i) => assert(same(size(el).height, height), `${Object.keys(controls)[i]} is ${size(el).height}px, not ${height}`));
     assert(same(size(document.querySelector('.tab')).height, height), `tab is ${size(document.querySelector('.tab')).height}px, not ${height}`);
     for (const control of ['', '2.75rem']) { // The second is for fingers
         document.documentElement.style.setProperty('--control', control);
@@ -282,6 +514,40 @@ async function checkComponents() {
     app.html(app.button('Text', { id: 'ghost', type: 'danger', className: 'btn-ghost' }) + app.div(app.badge('') + app.spinner() + app.progress(1), { id: 'signs' }));
     assert(getComputedStyle(get('ghost')).color === 'rgb(224, 49, 49)', 'Ghost button lost its type color');
     for (const el of get('signs').children) assert(getComputedStyle(el).forcedColorAdjust === 'preserve-parent-color', el.className + ' is invisible in forced colors');
+
+    // Hidden through the DOM a dialog frees the page and keeps its content
+    let leaks = 0;
+    app.html(app.button('Page', { id: 'page', onclick() {} }));
+    app.modal(app.div(app.input({ id: 'draft' }), { id: 'form' }), { id: 'kept', block: true, onclick: () => leaks++ });
+    app.setVal('draft', 'Typed');
+    app.toast(app.heading('Saved'), { duration: 0 });
+    const reported = new Promise(resolve => get('kept').addEventListener('close', resolve));
+    for (const visible of [false, true, false, undefined, undefined]) app.toggle('modal', visible);
+    await reported;
+    const free = () => { get('page').focus(); return document.activeElement === get('page'); };
+    assert(free() && !escape(), 'A hidden dialog blocks the page');
+    assert(get('toast').parentElement === document.body && document.querySelector('.toast').offsetHeight, 'A hidden dialog kept the toasts');
+    app.toggle('modal', true);
+    assert(get('kept').matches(':modal') && app.val('draft') === 'Typed' && escape(), 'A dialog did not come back');
+    assert(get('kept').contains(get('toast')) && document.querySelector('.toast').offsetHeight, 'Toasts under a dialog that came back');
+    app.updateHtml('form', 'No title');
+    assert(!get('kept').hasAttribute('aria-labelledby'), 'A toast named the dialog');
+    app.toggle('modal', false);
+    app.modal('Next');
+    assert(document.querySelectorAll('dialog').length === 1 && document.querySelector('#modal dialog').open, 'A new dialog after a hidden one');
+    get('toast').replaceChildren();
+    app.closeModal();
+    assert(!leaks && get('modal').hidden && !get('modal').firstChild, 'Hidden dialog cleanup');
+    app.modal('Text', { id: 'editor', hidden: true });
+    assert(free() && !get('editor').open, 'A dialog built hidden blocks the page');
+    app.toggle('editor');
+    assert(get('editor').matches(':modal') && get('editor').offsetHeight && !free(), 'A dialog built hidden does not open');
+    app.toggle('editor', false);
+    assert(free(), 'A dialog hidden by its own id blocks the page');
+    app.toggle('editor', true);
+    get('editor').close();
+    app.toggle('page', true);
+    await until(() => !get('editor') && free(), 'A closed dialog came back');
 
     // Labels stay on one line inside their padding: a narrow table scrolls, a tight row takes the space from its text
     const whole = el => {
@@ -323,8 +589,40 @@ async function checkComponents() {
     own.textContent = '.sidebar-brand { color: rgb(1, 2, 3) }';
     assert(brand('sidebar-brand')[1] === 'rgb(1, 2, 3)', 'The styles of an app lose to the kit');
     own.remove();
-    app.nav();
+    app.nav(); // Without a brand
     assert(String(brand('sidebar-brand')) === String([logo, primary]), 'The only brand is not a logo');
+    assert(!get('nav-brand').offsetWidth && app.updateText('nav-brand', 'Live') && get('nav-brand').offsetWidth, 'An empty brand takes space or cannot be filled');
+    const sidebarStyle = { width: 300 };
+    app.sidebar({ sections: [], style: sidebarStyle });
+    sidebarStyle.width = 360;
+    for (const wrong of [{ style: { width: NaN } }, { style: sidebarStyle, gap: -1 }]) {
+        let rejected;
+        try { app.sidebar({ sections: [], ...wrong }); } catch (error) { rejected = error; }
+        assert(rejected instanceof RangeError, 'A wrong option of the sidebar went unnoticed');
+    }
+    app.sidebar({ sections: [], gap: 8 });
+    assert(get('sidebar').offsetWidth === 300 && get('sidebar').style.gap === '8px', 'A rebuild lost the style of the sidebar');
+    app.sidebar({ sections: [], style: '' });
+    assert(!get('sidebar').getAttribute('style'), 'The style of the sidebar cannot be reset');
+    for (const [id, layout] of [['sidebar', 'nav'], ['nav', 'default'], ['sidebar', 'sidebar'], ['nav', 'nav-sidebar']]) {
+        app.toggle(id);
+        assert(get('app').dataset.layout === layout, 'toggle() leaves the layout of a hidden ' + id);
+    }
+
+    const { createSound } = await import('/js/static/sound.js');
+    const [sound, other] = [createSound(), createSound()];
+    other.enabled = false;
+    assert(!sound.enabled, 'The sound switch does not follow the stored setting');
+    localStorage.removeItem('sound');
+    assert(sound.enabled, 'Sounds are off by default');
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
+    sound.enabled = false;
+    assert(!sound.enabled, 'The sound switch needs a storage that accepts it');
+    Storage.prototype.setItem = setItem;
+    sound.enabled = true;
+    assert(sound.enabled && localStorage.getItem('sound') === 'on', 'The sound switch stuck');
+    localStorage.removeItem('sound');
 
     app.onHashChange('utilities');
     while (get('utilities-source').querySelector('.spinner')) await new Promise(requestAnimationFrame);
@@ -406,6 +704,15 @@ async function checkComponents() {
     assert(!tapped.isConnected, 'A tap held a toast');
     window.matchMedia = matchMedia;
 
+    app.toast('Text', { duration: 0 });
+    const settled = document.querySelector('.toast');
+    for (const animation of settled.getAnimations()) animation.finish();
+    await wait(50);
+    app.modal('Text');
+    assert(!settled.getAnimations().length, 'A toast slides in again when a modal takes it');
+    app.closeModal();
+    settled.remove();
+
     app.toggleSidebar(true);
     for (const rule of [...document.styleSheets].flatMap(sheet => [...sheet.cssRules])) {
         if (rule.media?.mediaText === 'print') rule.media.mediaText = 'all';
@@ -475,6 +782,11 @@ async function checkPages() {
                 }
             }
         };
+        // Wrapping rows give flex-1 a full line on narrow screens
+        where = width + 'px';
+        app.html(app.flex([app.dropdown('Menu', [], { id: 'menu', className: 'flex-1' }), app.button('OK')], { id: 'row' }));
+        if ((page.getElementById('menu-btn').offsetWidth === page.getElementById('row').offsetWidth) !== (width <= 768)) report('flex-1 on a dropdown');
+
         const frames = async () => { for (let i = 0; i < 2; i++) await new Promise(view.requestAnimationFrame); };
         for (const theme of ['light', 'dark']) {
             app.toggleTheme(theme);

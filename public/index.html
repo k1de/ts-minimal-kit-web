@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <script>try { if (localStorage.theme === 'dark') document.documentElement.dataset.theme = 'dark' } catch {}</script>
+    <script>try { if (localStorage.theme) document.documentElement.dataset.theme = localStorage.theme } catch {}</script>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="utils.css">
     <title></title>

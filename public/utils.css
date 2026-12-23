@@ -5,10 +5,10 @@
 
 /* Layout */
 .stack { display: flex; flex-direction: column; min-width: 0; }
-:where(.stack) > :where(.btn, .dropdown, a),
-:where(.stack, .flex-col) > :where(img:not([width]), canvas) { width: fit-content; }
-:where(.flex:not(.flex-col)) > :where(img, canvas) { height: fit-content; }
+:where(.stack:is(.modal, .scroll-y, .overflow-auto)) > * { flex-shrink: 0; } /* It scrolls instead of squeezing its children */
+:where(.stack, .stack > .dropdown) > :where(.btn, a) { width: fit-content; }
 :where(.grid, .flex, .stack) > * { min-width: 0; }
+:where(:is(.flex, .stack):not(.items-center, .items-end, [style*="align-items"]) > :is(img, canvas)) { align-self: flex-start; } /* Not stretched out of proportion */
 
 .flex { display: flex; flex-wrap: wrap; }
 .flex-col { flex-direction: column; }
@@ -17,8 +17,11 @@
 .flex-nowrap { flex-wrap: nowrap; }
 .flex-1 { flex: 1 1 0%; }
 
+/* Words and given sizes stay whole next to a long text. With flex-1 they may break anywhere */
+:where(.flex-nowrap > :is(h1, h2, h3, h4, h5, h6, p, span, a, label, code, img[width], canvas, .checkbox, .radio-group):not(.flex-1)) { min-width: auto; overflow-wrap: break-word; }
+
 @media (max-width: 768px) {
-    :where(.flex:not(.flex-col, .flex-nowrap)) > .flex-1 { flex-basis: 100%; }
+    :where(.flex:not(.flex-col, .flex-nowrap), .flex:not(.flex-col, .flex-nowrap) > .dropdown) > .flex-1 { flex-basis: 100%; }
 }
 
 /* Alignment */
@@ -31,7 +34,7 @@
 .justify-between { justify-content: space-between; }
 
 /* Gap */
-.gap-0, .gap-none { gap: var(--space-none); }
+.gap-0 { gap: 0; }
 .gap-s { gap: var(--space-s); }
 .gap-m { gap: var(--space-m); }
 .gap-l { gap: var(--space-l); }

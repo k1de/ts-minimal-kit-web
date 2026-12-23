@@ -41,7 +41,6 @@ type UtilityClass =
     | 'justify-between'
     // Gap
     | 'gap-0'
-    | 'gap-none'
     | 'gap-s'
     | 'gap-m'
     | 'gap-l'
@@ -129,7 +128,6 @@ type UtilityClass =
     | 'input-icon'
     | 'nav-compact'
     | 'sidebar-compact'
-    | 'table-fit'
     | 'table-center'
     | 'table-right'
     | 'table-numbers'
@@ -198,18 +196,30 @@ type NormalizedAttrs = { className?: string; style?: string };
 const bindingKey = Symbol('binding');
 type Binding = (el: HTMLElement) => void;
 
+/** How toggle() opens and closes the menu of a dropdown */
+const menus = new WeakMap<HTMLElement, (open?: boolean) => void>();
+
+/**
+ * A dropdown or a toast inside takes its clicks itself, the element around does not act on them
+ * Checked by the dispatch path: the click may have removed its target already
+ */
+function isInnerClick(el: HTMLElement, event: Event): boolean {
+    const path = event.composedPath();
+    return path.slice(0, path.indexOf(el)).some((node) => node instanceof Element && node.matches('.dropdown, #toast'));
+}
+
 // Simple Types
 // ----------------------------------------
 
 type AlertType = NotificationType;
-type ButtonType = 'danger' | 'default' | 'primary' | 'success' | 'warning';
+type ButtonType = NotificationType;
 type FlexDirection = 'col' | 'row';
 type GridColumns = 2 | 3 | 4 | 5 | 6 | 7 | 8;
 type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 type Layout = 'default' | 'nav' | 'nav-sidebar' | 'sidebar';
 type NavItemType = NotificationType;
 type NotificationType = 'danger' | 'default' | 'primary' | 'success' | 'warning';
-type SpacingPreset = 'l' | 'm' | 'none' | 's';
+type SpacingPreset = 'l' | 'm' | 's';
 type CssLength = number | `${number}${'px' | 'rem' | 'em' | '%'}`;
 type Spacing = SpacingPreset | CssLength;
 type ThemeVariant = 'dark' | 'light';
@@ -217,7 +227,7 @@ type ToastType = NotificationType;
 type QueryParams = Record<string, string | number | boolean | null | undefined>;
 
 function isPreset(value: unknown): value is SpacingPreset {
-    return value === 'none' || value === 's' || value === 'm' || value === 'l';
+    return value === 's' || value === 'm' || value === 'l';
 }
 
 function pixels(value: number, property: string, signed = false): string {
@@ -229,7 +239,6 @@ function pixels(value: number, property: string, signed = false): string {
 
 /** Strict component options, including values supplied by JavaScript or JSON. */
 function resolveSpacing(value: Spacing, property: string): string {
-    if (value === 0) value = 'none';
     if (isPreset(value)) return `var(--space-${value})`;
     if (typeof value === 'number') return pixels(value, property);
     const match = typeof value === 'string' && /^(\d+|\d*\.\d+)(?:px|rem|em|%)$/.exec(value);
@@ -239,8 +248,13 @@ function resolveSpacing(value: Spacing, property: string): string {
     return value;
 }
 
+/** Later styles win */
+function joinStyles(...styles: (string | undefined)[]): string | undefined {
+    return styles.filter(Boolean).join('; ') || undefined;
+}
+
 function styleValue(key: string, value: unknown): string {
-    if (spacingKeys.has(key) && (value === 0 || isPreset(value))) return resolveSpacing(value, key);
+    if (spacingKeys.has(key) && isPreset(value)) return resolveSpacing(value, key);
     if (typeof value === 'number') {
         if (lengthKeys.has(key)) return pixels(value, key, signedKeys.has(key));
         if (!Number.isFinite(value)) throw new RangeError(`Invalid ${key}: ${value}`);
@@ -512,7 +526,6 @@ type TabPanelOptions = TabButtonOptions & LayoutSpacing;
 
 /** Tabs options */
 interface TabsOptions extends LayoutOptions {
-    label?: string;
     activeIndex?: number;
     tab?: TabButtonOptions;
     panel?: TabPanelOptions;
@@ -576,6 +589,7 @@ class ClientApp {
     /** Marks the toast container's place while a modal holds it */
     private toastAnchor = document.createComment('toast');
     private modalAbort?: AbortController;
+    private modalHidden = false;
     private modalTitle?: string;
 
     /** Attributes where an empty value differs from none: alt="" marks a decorative image, value="" an empty choice */
@@ -585,6 +599,7 @@ class ClientApp {
     private bindings = new Map<string, Binding[]>();
     private bindingCounter = 0;
     private elementIdCounter = 0;
+    private menuStyles: { nav?: string; sidebar?: string } = {};
     private navInitialized = false;
     private sidebarInitialized = false;
 
@@ -674,9 +689,11 @@ class ClientApp {
         }
     }
 
-    /** Rebuilds can switch from numeric lengths to presets or CSS defaults. */
     private applyMenuLayout(el: HTMLElement, name: 'nav' | 'sidebar', options: MenuOptions): void {
-        const { className, style } = this.normalizeLayout({ ...options }, name === 'nav' ? 'native' : 'stack');
+        // A style stays until the next one, everything else describes this render
+        const own = options.style == null ? this.menuStyles[name] : this.normalizeStyle(options.style);
+        const { className, style } = this.normalizeLayout({ ...options, style: own }, name === 'nav' ? 'native' : 'stack');
+        this.menuStyles[name] = own; // After the checks, a rejected call leaves no trace
         el.className = [name, className].filter(Boolean).join(' ');
         if (style) el.setAttribute('style', style);
         else el.removeAttribute('style');
@@ -720,9 +737,10 @@ class ClientApp {
         return type === 'default' ? name : `${name} ${name}-${type}`;
     }
 
-    private createNavItem(text: string, options: NavItemOptions, mainClass: string): string {
-        const { active, type, ...baseOptions } = options;
+    private createNavItem(options: NavItem, id: string, mainClass: string): string {
+        const { text, active, type, ...baseOptions } = options;
         const item = this.normalizeOptions(baseOptions);
+        item.id ||= id;
         this.processEvent(item, 'nav');
         if (!item.href) item.href = '#';
         if (active) item['aria-current'] = 'page';
@@ -758,16 +776,11 @@ class ClientApp {
         for (const property of ['gap', 'padding'] as const) {
             const size = property === 'gap' ? gap : padding;
             if (size === undefined) continue;
-            const token = size === 0 ? 'none' : size;
-            if (isPreset(token)) {
-                if (property === 'padding') classes.push(token === 'none' ? 'p-0' : `p-${token}`);
-                else classes.push(`gap-${token}`);
-            } else {
-                styles.push(`${property}: ${resolveSpacing(size, property)}`);
-            }
+            if (isPreset(size)) classes.push(`${property === 'gap' ? 'gap' : 'p'}-${size}`);
+            else styles.push(`${property}: ${resolveSpacing(size, property)}`);
         }
         if (classes.length) result.className = [...classes, result.className].filter(Boolean).join(' ');
-        if (styles.length) result.style = [...styles, result.style].filter(Boolean).join('; ');
+        if (styles.length) result.style = joinStyles(...styles, result.style);
         return result;
     }
 
@@ -800,11 +813,17 @@ class ClientApp {
             const click = event === 'click';
             if (click && el.tagName !== 'BUTTON' && el.tagName !== 'A') el.classList.add('cursor-pointer');
             el.addEventListener(event, e => {
+                if (click && isInnerClick(el, e)) return;
                 if (click && el.tagName === 'A') e.preventDefault();
                 handler(el, e);
             });
         });
         delete attrs[key];
+    }
+
+    /** Always there for updateText and updateHtml, hidden while empty */
+    private menuBrand(name: 'nav' | 'sidebar', brand?: string): string {
+        return `<div id="${name}-brand" class="${name}-brand">${brand ?? ''}</div>`;
     }
 
     private setMenuHtml(container: HTMLElement, html: string): void {
@@ -878,14 +897,7 @@ class ClientApp {
     nav(options: NavOptions = {}): void {
         const { brand, items = [], ...baseOptions } = options;
 
-        const navItems: string = items
-            .map((item, i) => {
-                const { text, ...itemOptions } = item;
-                itemOptions.id ||= `nav-item-${i}`;
-
-                return this.createNavItem(text, itemOptions, 'nav-item');
-            })
-            .join('');
+        const navItems = items.map((item, i) => this.createNavItem(item, `nav-item-${i}`, 'nav-item')).join('');
 
         // Apply className and style to nav element
         this.applyMenuLayout(this.navContainer, 'nav', baseOptions);
@@ -893,7 +905,7 @@ class ClientApp {
         // Set inner content (the menu is replaced, so keep its horizontal scroll)
         const scrollLeft = this.navContainer.querySelector('.nav-menu')?.scrollLeft ?? 0;
         const html = `
-            <div id="nav-brand" class="nav-brand">${brand ?? ''}</div>
+            ${this.menuBrand('nav', brand)}
             <ul class="nav-menu">${navItems}</ul>
         `;
         this.setMenuHtml(this.navContainer, html);
@@ -911,14 +923,7 @@ class ClientApp {
                 const sectionAttrs = this.buildAttrs(
                     this.normalizeLayout({ gap: section.gap, padding: section.padding }), 'sidebar-section'
                 );
-                const items = section.items
-                    .map((item, j) => {
-                        const { text, ...itemOptions } = item;
-                        itemOptions.id ||= `sidebar-${i}-${j}`;
-
-                        return this.createNavItem(text, itemOptions, 'sidebar-item');
-                    })
-                    .join('');
+                const items = section.items.map((item, j) => this.createNavItem(item, `sidebar-${i}-${j}`, 'sidebar-item')).join('');
 
                 const title = String(section.title ?? '');
                 return `
@@ -934,8 +939,7 @@ class ClientApp {
         this.applyMenuLayout(this.sidebarContainer, 'sidebar', baseOptions);
 
         // Set inner content
-        const brandHtml = brand == null || brand === '' ? '' : `<div id="sidebar-brand" class="sidebar-brand">${brand}</div>`;
-        this.setMenuHtml(this.sidebarContainer, `${brandHtml}${content}`);
+        this.setMenuHtml(this.sidebarContainer, this.menuBrand('sidebar', brand) + content);
 
         if (!this.sidebarInitialized) this.toggleSidebar(true);
     }
@@ -1030,11 +1034,7 @@ class ClientApp {
 
     /** Create an ordered list */
     ol(items: string[], options: LayoutOptions = {}): string {
-        const normalizedOptions = this.normalizeLayout(options);
-        this.processEvent(normalizedOptions, 'ol');
-        const listItems = items.map((item) => `<li>${item}</li>`).join('');
-        const attrs = this.buildAttrs(normalizedOptions);
-        return `<ol${attrs}>${listItems}</ol>`;
+        return this.buildList('ol', items, options);
     }
 
     /** Create a span element */
@@ -1047,11 +1047,15 @@ class ClientApp {
 
     /** Create an unordered list */
     ul(items: string[], options: LayoutOptions = {}): string {
+        return this.buildList('ul', items, options);
+    }
+
+    private buildList(tag: 'ol' | 'ul', items: string[], options: LayoutOptions): string {
         const normalizedOptions = this.normalizeLayout(options);
-        this.processEvent(normalizedOptions, 'ul');
+        this.processEvent(normalizedOptions, tag);
         const listItems = items.map((item) => `<li>${item}</li>`).join('');
         const attrs = this.buildAttrs(normalizedOptions);
-        return `<ul${attrs}>${listItems}</ul>`;
+        return `<${tag}${attrs}>${listItems}</${tag}>`;
     }
 
     // ========================================
@@ -1087,25 +1091,16 @@ class ClientApp {
 
     /** Create a separator (horizontal rule) */
     separator(size: Spacing = 'm', options?: StylingOptions): string {
-        const space = resolveSpacing(size, 'separator');
-        const defaultStyle: StyleOptions = {
-            border: 'none',
-            borderTop: '1px solid var(--border)',
-            marginTop: space,
-            marginBottom: space,
-        };
-        const normalizedOptions = this.normalizeOptions({ ...options, style: options?.style || defaultStyle });
+        const normalizedOptions = this.normalizeOptions(options);
+        normalizedOptions.style = joinStyles(`margin-block: ${resolveSpacing(size, 'separator')}`, normalizedOptions.style);
         const attrs = this.buildAttrs(normalizedOptions);
         return `<hr${attrs}>`;
     }
 
     /** Create a spacer */
     spacer(size: Spacing = 'm', options?: StylingOptions): string {
-        const height = resolveSpacing(size, 'spacer');
-        const normalizedOptions = this.normalizeOptions({
-            ...options,
-            style: options?.style || { height },
-        });
+        const normalizedOptions = this.normalizeOptions(options);
+        normalizedOptions.style = joinStyles(`height: ${resolveSpacing(size, 'spacer')}`, normalizedOptions.style);
         const attrs = this.buildAttrs(normalizedOptions);
         return `<div${attrs}></div>`;
     }
@@ -1125,14 +1120,13 @@ class ClientApp {
     /** Create an accordion */
     accordion(items: AccordionItem[], options: LayoutOptions = {}): string {
         const normalizedOptions = this.normalizeLayout(options);
-        if (!normalizedOptions.id) normalizedOptions.id = this.generateId('accordion');
+        normalizedOptions.id ||= this.generateId('accordion');
         this.processEvent(normalizedOptions, 'accordion');
 
         const accordionItems = items
             .map((item, index) => {
-                const detailsId = `${normalizedOptions.id}-item-${index}`;
                 const detailsAttrs = this.buildAttrs({
-                    id: detailsId,
+                    id: `${normalizedOptions.id}-item-${index}`,
                     className: 'accordion-item',
                     open: item.open,
                 });
@@ -1189,7 +1183,7 @@ class ClientApp {
     /** Create a canvas element */
     canvas(options?: CanvasOptions): string {
         const normalizedOptions = this.normalizeOptions(options);
-        if (!normalizedOptions.id) normalizedOptions.id = this.generateId('canvas');
+        normalizedOptions.id ||= this.generateId('canvas');
         this.processEvent(normalizedOptions, 'canvas');
         const attrs = this.buildAttrs(normalizedOptions);
         return `<canvas${attrs}></canvas>`;
@@ -1247,9 +1241,9 @@ class ClientApp {
 
     /** Create a table */
     table(rows: string[] | string[][], options: TableOptions = {}): string {
-        const { headers, styles, id, ...tableOptions } = options;
-        const wrapperId = id || this.generateId('table');
-        const tableId = `${wrapperId}-table`;
+        const { headers, styles, id, hidden, ...tableOptions } = options;
+        const wrapper = { id: id || this.generateId('table'), hidden };
+        const tableId = `${wrapper.id}-table`;
         const normalizedOptions = this.normalizeOptions({ ...tableOptions, id: tableId });
         this.processEvent(normalizedOptions, 'table');
 
@@ -1260,11 +1254,7 @@ class ClientApp {
 
         // Build colgroup if styles specified
         const colgroup = styles
-            ? `<colgroup>${styles.map((s) => {
-                if (!s) return '<col>';
-                const style = this.normalizeStyle(s);
-                return style ? `<col style="${this.escape(style)}">` : '<col>';
-            }).join('')}</colgroup>`
+            ? `<colgroup>${styles.map((style) => `<col${this.buildAttrs(this.normalizeOptions({ style }))}>`).join('')}</colgroup>`
             : '';
 
         const headerRow = headers ? headers.map((h) => `<th scope="col">${h}</th>`).join('') : '';
@@ -1272,16 +1262,14 @@ class ClientApp {
             .map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`)
             .join('');
 
-        // Wrapper: id + table-wrapper class
-        // Table: <id>-table, className, style + table class
         const tableAttrs = this.buildAttrs(normalizedOptions, 'table');
 
         return `
-            <div id="${this.escape(wrapperId)}" class="table-wrapper">
+            <div${this.buildAttrs(wrapper, 'table-wrapper')}>
                 <table${tableAttrs}>
                     ${colgroup}
                     ${headers ? `<thead><tr>${headerRow}</tr></thead>` : ''}
-                    <tbody id="${this.escape(tableId)}-body">${bodyRows}</tbody>
+                    <tbody${this.buildAttrs({ id: `${tableId}-body` })}>${bodyRows}</tbody>
                 </table>
             </div>
         `;
@@ -1289,11 +1277,11 @@ class ClientApp {
 
     /** Create tabs with a single keyboard entry point. */
     tabs(items: TabItem[], options: TabsOptions = {}): string {
-        const { gap, tab, panel, activeIndex = 0, label = 'Tabs', onchange, ...base } = options;
+        const { gap, tab, panel, activeIndex = 0, 'aria-label': label, 'aria-labelledby': labelledby, onchange, ...base } = options;
         const group = this.normalizeLayout(base);
-        const row = this.normalizeLayout({ gap, role: 'tablist', 'aria-label': label }, 'native');
+        const row = this.normalizeLayout({ gap, role: 'tablist', 'aria-label': label ?? 'Tabs', 'aria-labelledby': labelledby }, 'native');
         const button = this.normalizeLayout({ ...tab }, 'native');
-        const area = this.normalizeLayout({ padding: 'm', ...panel });
+        const area = this.normalizeLayout({ ...panel, padding: panel?.padding ?? 'm' });
         const index = Number.isInteger(activeIndex) ? Math.max(0, Math.min(activeIndex, items.length - 1)) : 0;
         const id = group.id ||= this.generateId('tabs');
         group['data-active-index'] = index;
@@ -1325,7 +1313,6 @@ class ClientApp {
     private bindTabs(group: HTMLElement, active: number): void {
         const buttons = group.querySelectorAll<HTMLButtonElement>(':scope > .tabs > .tab');
         const panels = group.querySelectorAll<HTMLElement>(':scope > .tab-panel');
-        const count = buttons.length;
         const select = (index: number, selected: boolean) => {
             const tab = buttons[index];
             tab.classList.toggle('active', selected);
@@ -1335,7 +1322,6 @@ class ClientApp {
         };
         buttons.forEach((button, i) => {
             button.addEventListener('click', () => {
-                if (active === i) return;
                 select(active, false);
                 select(i, true);
                 active = i;
@@ -1343,17 +1329,20 @@ class ClientApp {
                 group.dispatchEvent(new Event('change'));
             });
             button.addEventListener('keydown', (event) => {
+                const shown = [...buttons].filter((tab) => !tab.hidden); // toggle() can hide one
+                const at = shown.indexOf(button);
                 let next: number;
                 switch (event.key) {
-                    case 'ArrowLeft': next = (i + count - 1) % count; break;
-                    case 'ArrowRight': next = (i + 1) % count; break;
+                    case 'ArrowLeft': next = at - 1; break;
+                    case 'ArrowRight': next = at + 1; break;
                     case 'Home': next = 0; break;
-                    case 'End': next = count - 1; break;
+                    case 'End': next = -1; break;
                     default: return;
                 }
                 event.preventDefault();
-                buttons[next].focus();
-                buttons[next].click();
+                const tab = shown.at(next % shown.length)!;
+                tab.focus();
+                tab.click();
             });
         });
     }
@@ -1383,6 +1372,7 @@ class ClientApp {
         return this.stack(title + note + element, { className: 'field', gap: gap === undefined ? 's' : gap, padding });
     }
 
+    /** Create a checkbox */
     checkbox(options: CheckboxOptions): string {
         const { label, checked, onchange, name, value, disabled, required, ...base } = options;
         const container = this.normalizeLayout(base, 'native');
@@ -1394,23 +1384,33 @@ class ClientApp {
             <label for="${this.escape(id)}">${label}</label></div>`;
     }
 
+    /** Create an input field */
     input(options: InputOptions = {}): string {
         return this.field({ type: 'text', ...options }, 'input');
     }
 
+    /** Create a radio button group */
     radioGroup(options: RadioGroupOptions): string {
         const { name, options: items, selected, onchange, disabled, required, ...base } = options;
         const group = this.normalizeLayout(base);
+        group.role ??= 'radiogroup';
+        if (onchange) {
+            group.id ||= this.generateId('radio');
+            this.prepare(group, (el) => el.addEventListener('change', (event) => {
+                const radio = event.target as HTMLInputElement;
+                if (radio.type === 'radio' && radio.name === name) onchange(radio, event); // Not a field inside an option
+            }));
+        }
         const radios = items.map(({ value, text }) => {
             const id = `${name}-${value}`;
-            const input = { id, type: 'radio', name, value, checked: selected === value, disabled, required, onchange };
-            this.processEvent(input, 'radio', 'change');
+            const input = { id, type: 'radio', name, value, checked: selected === value, disabled, required };
             return `<div class="radio"><input${this.buildAttrs(input)}>
                 <label for="${this.escape(id)}">${text}</label></div>`;
         });
         return `<div${this.buildAttrs(group, 'radio-group')}>${radios.join('')}</div>`;
     }
 
+    /** Create a select dropdown */
     select(options: SelectOptions): string {
         const { options: items, selected, ...base } = options;
         const content = items.map(({ value, text }) => {
@@ -1420,6 +1420,7 @@ class ClientApp {
         return this.field(base, 'select', content.join(''));
     }
 
+    /** Create a textarea */
     textarea(options: TextareaOptions = {}): string {
         const { value = '', ...base } = options;
         return this.field(base, 'textarea', this.escape(value));
@@ -1438,10 +1439,10 @@ class ClientApp {
         return `<span${attrs}>${text}</span>`;
     }
 
-    /** Create a button */
+    /** Create a button. It submits a form only with `attrs: { type: 'submit' }` */
     button(text: string, options: ButtonOptions = {}): string {
         const { type, ...baseOptions } = options;
-        const normalizedOptions = this.normalizeOptions({ ...baseOptions, attrs: { type: 'button', ...baseOptions.attrs } });
+        const normalizedOptions = this.normalizeOptions({ ...baseOptions, attrs: { ...baseOptions.attrs, type: baseOptions.attrs?.type || 'button' } });
         this.processEvent(normalizedOptions, 'btn');
         const attrs = this.buildAttrs(normalizedOptions, this.typeClass('btn', type));
         return `<button${attrs}>${text}</button>`;
@@ -1449,23 +1450,24 @@ class ClientApp {
 
     /** Native popovers stay above clipping containers. */
     dropdown(text: string, items: DropdownItem[], options: DropdownOptions = {}): string {
-        const { gap, padding, ...base } = options;
+        const { gap, padding, hidden, ...base } = options;
         const id = base.id || this.generateId('dropdown');
         const menuId = `${id}-menu`;
         const menu = this.normalizeLayout({ id: menuId, gap, padding });
-        const container = { id };
+        const container = { id, hidden };
         this.prepare(container, (el) => this.bindDropdown(el));
         const label = String(text ?? '');
         const button = this.button(label ? `${label}&nbsp;▼` : '▼', {
             ...base, id: `${id}-btn`, 'aria-controls': menuId, 'aria-expanded': false,
         });
         const actions = items.map(({ text, ...item }, i) => {
-            const action = this.normalizeOptions({ id: `${menuId}-item-${i}`, ...item });
+            const action = this.normalizeOptions(item);
+            action.id ||= `${menuId}-item-${i}`;
             this.processEvent(action, 'action');
-            return `<button type="button"${this.buildAttrs(action, 'dropdown-item')}>${text}</button>`;
+            return `<button${this.buildAttrs({ ...action, type: 'button' }, 'dropdown-item')}>${text}</button>`;
         });
-        return `<div${this.buildAttrs(container, 'dropdown')}>${button}
-            <div${this.buildAttrs(menu, 'dropdown-menu')} popover>${actions.join('')}</div></div>`;
+        // Spans, because a paragraph ends at the first div. No whitespace, it would show in a text
+        return `<span${this.buildAttrs(container, 'dropdown')}>${button}<span${this.buildAttrs(menu, 'dropdown-menu')} popover>${actions.join('')}</span></span>`;
     }
 
     private bindDropdown(el: HTMLElement): void {
@@ -1491,37 +1493,40 @@ class ClientApp {
             if (menu.isConnected && menu.matches(':popover-open')) menu.hidePopover();
             if (trigger.isConnected) trigger.focus({ preventScroll: true });
         };
-        // aria-expanded holds the state: the trigger opens synchronously, toggle covers other openers
-        const opened = () => {
-            if (!menu.matches(':popover-open') || trigger.getAttribute('aria-expanded') === 'true') return;
-            trigger.setAttribute('aria-expanded', 'true');
-            observer.observe(document.body, { childList: true, subtree: true });
-            window.addEventListener('resize', position);
-            window.addEventListener('scroll', position, true);
-            position();
-            menu.scrollTop = 0;
+        const sync = (open = menu.matches(':popover-open')) => {
+            if (open === (trigger.getAttribute('aria-expanded') === 'true')) return;
+            trigger.setAttribute('aria-expanded', String(open));
+            if (open) {
+                content.observe(document.body, { childList: true, subtree: true, attributeFilter: ['hidden', 'open'] }); // toggle(), accordion
+                window.addEventListener('resize', position);
+                window.addEventListener('scroll', position, true);
+                position();
+                menu.scrollTop = 0;
+            } else {
+                content.disconnect();
+                window.removeEventListener('resize', position);
+                window.removeEventListener('scroll', position, true);
+            }
         };
-        // Removing a popover from the DOM does not fire beforetoggle.
-        const observer = new MutationObserver(() => { if (!menu.isConnected) cleanup(); });
-        const cleanup = () => {
-            trigger.setAttribute('aria-expanded', 'false');
-            observer.disconnect();
-            window.removeEventListener('resize', position);
-            window.removeEventListener('scroll', position, true);
-        };
+        // The menu follows its button when content around changes. Removing a popover from the DOM does not fire beforetoggle.
+        const content = new MutationObserver(() => { if (menu.isConnected) position(); else sync(); });
         menu.addEventListener('beforetoggle', (event) => {
-            if ((event as ToggleEvent).newState === 'closed') cleanup();
+            if ((event as ToggleEvent).newState === 'closed') sync(false);
         });
         // showPopover() or a popovertarget button elsewhere: toggle arrives a task later and keeps focus where it is
-        menu.addEventListener('toggle', opened);
+        menu.addEventListener('toggle', () => sync());
+        const show = (open?: boolean) => {
+            menu.togglePopover(open);
+            sync(); // beforetoggle can cancel opening
+        };
+        menus.set(menu, show);
         // Let the browser recognize a click on the trigger during light dismissal.
         trigger.popoverTargetElement = menu;
         trigger.addEventListener('click', (event) => {
             event.preventDefault();
             if (menu.matches(':popover-open')) return close();
-            menu.showPopover();
-            opened();
-            if (menu.matches(':popover-open')) actions()[0]?.focus(); // beforetoggle can cancel opening
+            show(true);
+            if (menu.matches(':popover-open')) actions()[0]?.focus();
         });
         menu.addEventListener('click', event => {
             if ((event.target as Element).closest('button:enabled')) close();
@@ -1553,25 +1558,49 @@ class ClientApp {
         return `<div${attrs}>${content}</div>`;
     }
 
+    /** Close modal dialog */
     closeModal(): void {
         this.modalAbort?.abort();
         this.modalAbort = undefined;
         this.modalTitle = undefined;
-        // Return toasts to the page before the dialog is discarded
-        if (this.toastAnchor.isConnected) {
-            this.toastContainer.removeAttribute('popover');
-            this.toastAnchor.replaceWith(this.toastContainer);
-        }
-        this.modalContainer.querySelector('dialog')?.close();
+        this.hideDialog();
         if (this.modalAbort) return; // Restoring focus opened a new dialog.
         this.modalContainer.replaceChildren();
         this.modalContainer.hidden = true;
     }
 
+    private showDialog(dialog: HTMLDialogElement): void {
+        const controller = this.modalAbort;
+        this.labelModal(dialog);
+        dialog.showModal();
+        if (this.modalAbort !== controller) return; // A focus handler closed or replaced it.
+        if (!dialog.open || !dialog.isConnected) return this.closeModal();
+        if (!this.toastContainer) return;
+        this.toastContainer.before(this.toastAnchor);
+        this.attachToasts(dialog);
+    }
+
+    /** Toasts return to the page first */
+    private hideDialog(): void {
+        if (this.toastAnchor.isConnected) {
+            this.toastContainer.removeAttribute('popover');
+            this.toastAnchor.replaceWith(this.toastContainer);
+        }
+        this.modalContainer.querySelector('dialog')?.close();
+    }
+
+    /** A dialog hidden itself or with its container keeps its content, but must not block the page */
+    private syncModal(): void {
+        const dialog = this.modalAbort && this.modalContainer.querySelector('dialog');
+        if (!dialog || this.modalHidden === !!dialog.closest('[hidden]')) return;
+        this.modalHidden = !this.modalHidden;
+        if (this.modalHidden) this.hideDialog();
+        else this.showDialog(dialog);
+    }
+
     /** Keep notifications interactive and viewport-relative even inside a transformed dialog. */
     private attachToasts(dialog: HTMLDialogElement): void {
         dialog.append(this.toastContainer);
-        if (!('popover' in this.toastContainer)) return;
         this.toastContainer.popover = 'manual';
         this.toastContainer.showPopover();
     }
@@ -1580,7 +1609,7 @@ class ClientApp {
     private labelModal(dialog: HTMLDialogElement): void {
         const label = dialog.getAttribute('aria-labelledby');
         if (dialog.hasAttribute('aria-label') || (label !== null && label !== this.modalTitle)) return;
-        const heading = dialog.querySelector('h1,h2,h3,h4,h5,h6');
+        const heading = dialog.querySelector(':is(h1, h2, h3, h4, h5, h6):not(#toast *)');
         if (heading) heading.id ||= this.generateId('modal-title');
         this.modalTitle = heading?.id;
         if (label === this.modalTitle) return;
@@ -1588,30 +1617,28 @@ class ClientApp {
         else dialog.removeAttribute('aria-labelledby');
     }
 
-    /** Native focus management, Escape and backdrop dismissal unless blocked. */
+    /** Show modal dialog. Escape or a click outside closes it unless `block` */
     modal(content: string, options: ModalOptions = {}): void {
         if (typeof options !== 'object' || !options) throw new TypeError('Use modal(content, { block: true })');
         const { block, onclick, ...attrs } = options;
         const modal = this.normalizeLayout(attrs);
         if (onclick) modal.id ||= this.generateId('modal');
         const html = `<dialog${this.buildAttrs(modal, onclick ? 'modal cursor-pointer' : 'modal')}>${content}</dialog>`;
-        this.closeModal();
+        if (this.modalAbort) this.closeModal();
         if (this.modalAbort) return;
         const controller = new AbortController();
         this.modalAbort = controller;
         this.render(this.modalContainer, html);
-        this.modalContainer.hidden = false;
         const dialog = this.modalContainer.querySelector('dialog')!;
         dialog.removeAttribute('open'); // Only showModal() can open it in the top layer.
-        this.labelModal(dialog);
         if (block) {
             dialog.setAttribute('closedby', 'none');
             dialog.addEventListener('cancel', event => event.preventDefault());
             // Chrome lets a page cancel Escape only after recent user activation: stop the key itself.
             // An open dropdown inside still closes on Escape.
             document.addEventListener('keydown', (event) => {
-                if (event.key !== 'Escape' || event.isComposing) return;
-                if ('popover' in dialog && dialog.querySelector(':popover-open:not([popover="manual"])')) return;
+                if (event.key !== 'Escape' || event.isComposing || !dialog.open) return;
+                if (dialog.querySelector(':popover-open:not([popover="manual"])')) return;
                 event.preventDefault();
             }, { capture: true, signal: controller.signal });
         }
@@ -1631,20 +1658,18 @@ class ClientApp {
                 if (fromBackdrop && toBackdrop && !block) dialog.close();
                 if (fromBackdrop || toBackdrop) return;
             }
-            // Dismissing a toast detaches it before the click bubbles here: check the dispatch path
-            if (onclick && !event.composedPath().includes(this.toastContainer)) onclick(dialog, event);
+            if (onclick && !isInnerClick(dialog, event)) onclick(dialog, event);
         });
         dialog.addEventListener('close', () => {
+            if (dialog.open || this.modalHidden) return;
             if (dialog.parentElement === this.modalContainer) this.closeModal();
         });
-        dialog.showModal();
-        if (controller.signal.aborted) return; // A focus handler closed or replaced it.
-        if (!dialog.open || !dialog.isConnected) return this.closeModal();
-        if (!this.toastContainer) return;
-        this.toastContainer.before(this.toastAnchor);
-        this.attachToasts(dialog);
+        this.modalContainer.hidden = false;
+        this.modalHidden = true; // Until it opens
+        this.syncModal();
     }
 
+    /** Show toast notification */
     toast(content: string, options: ToastOptions = {}): void {
         const { type, duration = 5000 } = options;
         const toast = document.createElement('div');
@@ -1664,6 +1689,8 @@ class ClientApp {
             toast.remove();
         };
         close.onclick = dismiss;
+        // A modal takes the toasts and returns them, a move would play the animation again
+        toast.onanimationend = () => { toast.style.animation = 'none'; };
         // It stays under the mouse. A tap leaves :hover behind, so touch screens do not count
         const expire = () => {
             if (matchMedia('(hover: hover)').matches && toast.matches(':hover')) timer = window.setTimeout(expire, 500);
@@ -1711,9 +1738,13 @@ class ClientApp {
     /** Toggle element visibility */
     toggle(id: string, visible?: boolean): void {
         const element = this.get(id);
-        if (element) {
-            element.hidden = visible !== undefined ? !visible : !element.hidden;
-        }
+        if (!element) return;
+        if (element === this.navContainer) return this.toggleNav(visible);
+        if (element === this.sidebarContainer) return this.toggleSidebar(visible);
+        const show = menus.get(element);
+        if (show) show(visible);
+        else element.hidden = visible !== undefined ? !visible : !element.hidden;
+        this.syncModal();
     }
 
     private updateContent(id: string, write: (el: HTMLElement) => void): boolean {
@@ -1746,7 +1777,7 @@ class ClientApp {
     /** Get input element value */
     val(id: string): string {
         const element = this.get(id) as HTMLInputElement;
-        return element?.value || '';
+        return String(element?.value ?? ''); // A progress bar has a number
     }
 
     // ========================================
@@ -1816,6 +1847,7 @@ class ClientApp {
         return { ok, status, data: body };
     }
 
+    /** Make API request, returns the parsed body */
     async api<T = unknown>(url: string, config?: ApiConfig): Promise<T | undefined> {
         return (await this.apiResult<T>(url, config)).data;
     }

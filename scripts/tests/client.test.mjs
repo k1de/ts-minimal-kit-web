@@ -34,6 +34,7 @@ test('invalid attribute names and options throw, untyped values stay clean', () 
     assert.equal(app.textarea({ value: null }), '<textarea class="textarea"></textarea>');
     assert.match(app.button('A', { 'aria-pressed': false }), /aria-pressed="false"/);
     assert.match(app.button('A', { attrs: { type: 'submit' } }), /^<button type="submit"/);
+    assert.equal(app.button('A'), '<button type="button" class="btn">A</button>');
 });
 
 test('any address renders, only script links lose their href', t => {
@@ -131,10 +132,10 @@ test('menus keep their visibility across rebuilds and reset their layout', () =>
         ['sidebar', 'toggleSidebar', { sections: [{ items: [{ text: 'A' }, { text: 'B', id: 'own' }] }] }],
     ]) {
         const menu = Object.assign(new Element(), { hidden: true });
-        const ui = Object.assign(Object.create(ClientApp.prototype), { appContainer: new Element(), [name + 'Container']: menu, bindings: new Map() });
+        const ui = Object.assign(Object.create(ClientApp.prototype), { appContainer: new Element(), [name + 'Container']: menu, bindings: new Map(), menuStyles: {} });
         ui[name]({ ...options, padding: 7, className: 'extra' });
         assert.deepEqual([menu.hidden, menu.className, menu.attrs.style], [false, name + ' extra', 'padding: 7px']);
-        assert.doesNotMatch(menu.innerHTML, new RegExp(name + '-brand"[^>]*>undefined'));
+        assert.match(menu.innerHTML, new RegExp(`id="${name}-brand"[^>]*></div>`)); // There for updateText
         const links = menu.children.filter(el => el.tagName === 'A').map(el => [el.attrs.id, el.attrs.href]);
         assert.deepEqual(links, [[{ nav: 'nav-item-0', sidebar: 'sidebar-0-0' }[name], '#'], ['own', '#']]);
         ui[toggle](false);
@@ -187,8 +188,10 @@ test('REST query, falsy payloads, response status and empty bodies', async t => 
     assert.equal(data, undefined);
     assert.equal(calls[0].url, '/x?q=1&count=0&flag=false#details');
     assert.equal(calls[0].options.body, 'false');
-    assert.deepEqual(await app.apiResult('/none'), { ok: false, status: 404, data: { error: 'missing' } });
+    const { signal } = new AbortController();
+    assert.deepEqual(await app.apiResult('/none', { signal }), { ok: false, status: 404, data: { error: 'missing' } });
     assert.equal(await app.apiPut('/x', { data: 0 }), 'hello');
+    assert.equal(calls[1].options.signal, signal);
     assert.equal(calls[2].options.body, '0');
     assert.deepEqual(calls.map(call => call.options.method), ['POST', 'GET', 'PUT']);
     assert.deepEqual(calls.map(call => call.options.headers.get('content-type')), ['application/json', null, 'application/json']);

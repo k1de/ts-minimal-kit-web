@@ -630,7 +630,7 @@ class ShowcaseApp extends ClientApp {
         this.section('Tab Navigation', this.tabs([
             { label: 'Overview', content: overview },
             { label: 'Tasks', content: tasks },
-        ], { label: 'Project', panel: { gap: 'm' } }));
+        ], { 'aria-label': 'Project', panel: { gap: 'm' } }));
     }
 
     private showAccordion(): void {
@@ -736,7 +736,7 @@ class ShowcaseApp extends ClientApp {
             this.stack([1, 2, 3].map(i => this.checkbox({ id: 'option-' + i, label: 'Option ' + i, checked: i === 1 })), 's') +
             this.separator(0) +
             this.radioGroup({
-                name: 'option', selected: 'A', gap: 's', role: 'radiogroup', 'aria-label': 'Choose one',
+                name: 'option', selected: 'A', gap: 's', 'aria-label': 'Choose one',
                 options: ['A', 'B', 'C'].map(value => ({ value, text: 'Option ' + value })),
             })
         );
@@ -761,7 +761,7 @@ class ShowcaseApp extends ClientApp {
         this.section('User Settings',
             this.heading('Theme', 3, { id: 'theme-label' }) +
             this.radioGroup({
-                name: 'theme', selected: this.getTheme(), gap: 's', role: 'radiogroup', 'aria-labelledby': 'theme-label',
+                name: 'theme', selected: this.getTheme(), gap: 's', 'aria-labelledby': 'theme-label',
                 options: [{ value: 'light', text: 'Light' }, { value: 'dark', text: 'Dark' }],
                 onchange: el => this.toggleTheme(el.value as ThemeVariant),
             }) +

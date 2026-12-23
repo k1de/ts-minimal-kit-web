@@ -35,16 +35,16 @@ const render = (gap) => {
 };
 
 test('presets, defaults and shorthand', () => {
-    assert.deepEqual(render(0), render('none'));
+    assert.deepEqual(render(0), render('0px'));
     assert.deepEqual(render(12), render('12px'));
     assert.equal(app.card(content), '<div class="card">' + content + '</div>');
     assert.equal(app.div(content), '<div>' + content + '</div>');
     assert.equal(app.flex(items), '<div class="flex flex-row gap-m">' + content + '</div>');
     assert.equal(app.stack(items), app.stack(content, { gap: 'm' }));
-    assert.match(app.grid(items, { gap: 0 }), /grid-3 gap-none/);
     assert.doesNotMatch(app.card(content, { padding: 8 }), /stack/);
     assert.match(app.spacer('l'), /height: var\(--space-l\)/);
-    assert.match(app.separator('s'), /margin-top: var\(--space-s\); margin-bottom: var\(--space-s\)/);
+    assert.equal(app.separator('s', { style: { marginTop: 4 } }), '<hr style="margin-block: var(--space-s); margin-top: 4px">');
+    assert.equal(app.spacer(0, { style: 'width: 9px' }), '<div style="height: 0px; width: 9px"></div>');
 });
 
 test('main keeps spacing across renders, overlay resets its own spacing', () => {
@@ -63,7 +63,7 @@ test('main keeps spacing across renders, overlay resets its own spacing', () => 
     assert.deepEqual(main.style, { gap: '12px', padding: 'var(--space-s)' });
     assert.equal(main.classList.stack, true);
     ui.overlay(content, { gap: 0, padding: 6 });
-    assert.deepEqual(overlay.style, { gap: 'var(--space-none)', padding: '6px' });
+    assert.deepEqual(overlay.style, { gap: '0px', padding: '6px' });
     assert.equal(overlay.classList.stack, true);
     ui.overlay('');
     assert.equal(overlay.classList.stack, false);
@@ -76,7 +76,7 @@ test('main keeps spacing across renders, overlay resets its own spacing', () => 
 });
 
 test('direct lengths survive every spacing path without becoming HTML attributes or class names', () => {
-    for (const value of [12, 12.5, '12px', '0.75rem', '.5em', '5%']) {
+    for (const value of [0, 12, 12.5, '12px', '0.75rem', '.5em', '5%']) {
         const css = typeof value === 'number' ? value + 'px' : value;
         for (const html of render(value)) {
             assert.ok(html.includes(': ' + css), html);
@@ -91,7 +91,7 @@ test('direct lengths survive every spacing path without becoming HTML attributes
 });
 
 test('dynamic values are checked at the component boundary', () => {
-    for (const value of [NaN, Infinity, -Infinity, -1, '-1px', '12', '12xp', 'auto', ' ', null, true, '12px; color:red', '2em" onclick="']) {
+    for (const value of [NaN, Infinity, -Infinity, -1, '-1px', '12', '12xp', 'auto', 'none', ' ', null, true, '12px; color:red', '2em" onclick="']) {
         assert.throws(() => app.spacer(value), /Invalid spacer/);
         assert.throws(() => app.grid(items, { gap: value }), /Invalid gap/);
         assert.throws(() => app.card(content, { padding: value }), /Invalid padding/);
@@ -106,6 +106,7 @@ test('CSS lengths and unitless numbers keep their own semantics', () => {
     assert.match(html, /gap: 12px; width: 120px; margin-top: -4px; border-radius: 3.5px; row-gap: var\(--space-s\); z-index: 2; opacity: 0.6; line-height: 1.5/);
     assert.match(html, /class="card stack one two"/);
     assert.match(app.div('', { padding: 8, style: 'padding: 3rem' }), /padding: 8px; padding: 3rem/);
+    assert.equal(app.div('', { gap: 's', attrs: { style: 'color: red' } }), '<div style="color: red" class="stack gap-s"></div>');
     assert.match(app.table(['X'], { id: 't', styles: [{ width: 100 }] }), /<col style="width: 100px">/);
     assert.match(app.canvas({ id: 'plot', width: 300, height: 100 }), /width="300" height="100"/);
     assert.match(app.textarea({ rows: 4 }), /rows="4"/);

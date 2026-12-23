@@ -64,7 +64,7 @@ const menu = render => {
 };
 /** The same options give the same markup, generated ids included */
 const build = (name, options = {}, content = 'Text') => {
-    Object.assign(app, { mainContainer: page, overlayContainer: page, bindings: new Map(), bindingCounter: 0, elementIdCounter: 0 });
+    Object.assign(app, { mainContainer: page, overlayContainer: page, bindings: new Map(), menuStyles: {}, bindingCounter: 0, elementIdCounter: 0 });
     return builders[name](options, content);
 };
 const eachBuilder = (title, check) => test(title, async t => {
@@ -89,10 +89,11 @@ eachBuilder('common options reach one element, escaped, and stay unchanged', nam
     assert.equal(targets.length, 1);
     const { attrs } = targets[0];
     for (const key of ['title', 'role', 'aria-description', 'data-mark']) assert.equal(attrs[key], given[key], key);
-    assert.deepEqual([attrs.hidden, attrs.tabindex, attrs.lang], ['', '5', raw]);
+    assert.deepEqual([attrs.tabindex, attrs.lang], ['5', raw]);
     assert.match(attrs.class, /(^| )one two( |$)/);
     assert.match(attrs.style, /color: red; width: 10px/);
-    assert.equal(elements.filter(el => el.attrs.id === raw).length, 1, 'id');
+    // toggle(id) shows what was built hidden
+    assert.deepEqual(elements.filter(el => el.attrs.id === raw || 'hidden' in el.attrs && el.attrs.role !== 'tabpanel').map(el => [el.attrs.id, el.attrs.hidden]), [[raw, '']]);
     assert.deepEqual(options, given);
 });
 
@@ -100,6 +101,15 @@ eachBuilder('attrs override defaults instead of repeating them', name => {
     const [target] = parse(build(name, { 'data-mark': 'x' })).filter(el => 'data-mark' in el.attrs);
     const { id, class: _class, style, 'data-mark': _mark, 'data-kit-bind': _bind, ...attrs } = target.attrs;
     parse(build(name, { attrs }));
+    const missing = Object.fromEntries(Object.keys(attrs).map(key => [key, undefined]));
+    const read = html => parse(html).map(el => [el.tagName, el.attrs]);
+    assert.deepEqual(read(build(name, { attrs: missing })), read(build(name)), 'A missing attribute removed a default');
+});
+
+test('attrs of items do not repeat attributes', () => {
+    const attrs = { type: 'submit', href: '#own', role: 'none', tabindex: 1 };
+    const items = [{ text: 'A', attrs }];
+    for (const view of [() => app.dropdown('Menu', items), () => menu(app => app.nav({ items })), () => menu(app => app.sidebar({ sections: [{ items }] }))]) parse(view());
 });
 
 eachBuilder('missing options leave no trace', name => {
@@ -114,6 +124,18 @@ eachBuilder('missing options leave no trace', name => {
     for (const value of [undefined, null]) {
         assert.equal(build(name, Object.fromEntries(keys.map(key => [key, value]))), plain);
         assert.doesNotMatch(build(name, { value, placeholder: value, disabled: value, checked: value, selected: value }), /undefined|null/);
+    }
+});
+
+test('components get an id without one of yours', () => {
+    const named = Object.keys(builders).filter(name => parse(build(name)).some(el => el.attrs.id));
+    assert.deepEqual(named, ['accordion', 'canvas', 'checkbox', 'dropdown', 'input', 'radioGroup', 'select', 'table', 'tabs', 'textarea', 'nav', 'sidebar']);
+});
+
+eachBuilder('an element with a handler has an id to reach it by', name => {
+    for (const event of events[name] ?? ['click']) {
+        const elements = parse(build(name, { ['on' + event]: () => {} })).filter(el => 'data-kit-bind' in el.attrs);
+        assert.ok(elements.length && elements.every(el => el.attrs.id), event);
     }
 });
 
@@ -153,6 +175,23 @@ test('icons stand in one group each and are hidden from assistive technology unt
     assert.equal(app.icon(svg), `<span aria-hidden="true" class="icon">${svg}</span>`);
 });
 
+test('an undefined option is the same as none', () => {
+    const items = [{ text: 'A', id: undefined }, { text: 'B', id: undefined, onclick() {} }, { text: 'C', id: 'own' }];
+    const ids = parse(app.dropdown('Menu', items, { id: 'x' })).filter(el => el.attrs.class === 'dropdown-item').map(el => el.attrs.id);
+    assert.deepEqual(ids, ['x-menu-item-0', 'x-menu-item-1', 'own']);
+    const panel = options => parse(build('tabs', { id: 't', panel: options })).find(el => el.attrs.role === 'tabpanel').attrs;
+    assert.deepEqual(panel({ padding: undefined }), panel());
+    assert.notDeepEqual(panel({ padding: 0 }), panel());
+});
+
+test('groups have a role and a name', () => {
+    const group = (html, role) => parse(html).find(el => el.attrs.role === role)?.attrs;
+    assert.ok(group(build('radioGroup'), 'radiogroup'));
+    assert.equal(group(build('tabs'), 'tablist')['aria-label'], 'Tabs');
+    const named = group(build('tabs', { 'aria-label': raw, 'aria-labelledby': 'title' }), 'tablist');
+    assert.deepEqual([named['aria-label'], named['aria-labelledby']], [raw, 'title']);
+});
+
 test('one choice is current, for people and for assistive technology', () => {
     const marked = (name, options, key, value) => parse(build(name, options)).flatMap((el, i, all) => el.attrs[key] === value ? [all.filter(other => other.tagName === el.tagName).indexOf(el)] : []);
     assert.deepEqual(marked('select', { selected: 'b' }, 'selected', ''), [1]);
@@ -190,13 +229,14 @@ eachBuilder('handlers run once per event, however the markup is inserted', async
         const targets = new Set();
         for (const el of page.children) for (const type of types) {
             const before = calls.length;
-            el.dispatchEvent(new Event(type, { cancelable: true }));
+            const event = new Event(type, { cancelable: true });
+            if (name === 'radioGroup') Object.defineProperty(event, 'target', { value: { type: 'radio', name: raw } }); // Bubbles from a radio
+            el.dispatchEvent(event);
             if (calls.length > before) targets.add(el);
         }
-        // Each radio has its own handler
-        assert.equal(targets.size, name === 'radioGroup' ? 2 : 1, way);
-        assert.equal(calls.length, targets.size * types.length, way);
-        for (const [el] of calls) assert.ok(targets.has(el), way);
+        assert.equal(targets.size, 1, way);
+        assert.equal(calls.length, types.length, way);
+        for (const [el] of calls) assert.ok(name === 'radioGroup' ? el.name === raw : targets.has(el), way);
         await new Promise(resolve => setTimeout(resolve));
         assert.equal(app.bindings.size, 0, way + ' leaked handlers');
     }

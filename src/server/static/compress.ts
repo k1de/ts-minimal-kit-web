@@ -1,6 +1,6 @@
 // compress.ts - Compression utilities (static file)
 
-import { IncomingMessage } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import { promisify } from 'node:util';
 import { gzip, deflate, brotliCompress, constants } from 'node:zlib';
 

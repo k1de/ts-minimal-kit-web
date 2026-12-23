@@ -1,6 +1,6 @@
 // api.ts - Minimal API Router (static file)
 
-import { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { compressors, getEncoding, varyWithEncoding } from './compress.js';
 
 type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => void | Promise<void>;
@@ -126,7 +126,8 @@ export class ApiRouter {
     /** Limit raw bytes and decode once, even when a UTF-8 character spans chunks. */
     async parseBody<T = unknown>(req: IncomingMessage, limit = this.bodyLimit): Promise<T> {
         if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('Invalid body limit');
-        if (req.readableEnded || req.destroyed) throw new Error('Request body unavailable');
+        if (req.readableEnded) throw new Error('Request body already read');
+        if (req.destroyed) throw new BodyError(400, 'Incomplete request body');
         return new Promise<T>((resolve, reject) => {
             const chunks: Buffer[] = [];
             let size = 0;
@@ -151,7 +152,6 @@ export class ApiRouter {
                     reject(new BodyError(400, 'Invalid JSON'));
                 }
             };
-            req.once('error', reject);
             req.once('close', () => {
                 if (!req.readableEnded) reject(new BodyError(400, 'Incomplete request body'));
             });
@@ -263,9 +263,11 @@ export class ApiRouter {
         this.streams.add(res);
         res.on('close', () => this.streams.delete(res));
 
+        const open = () => !res.writableEnded && !res.destroyed; // Until close() or the client leaves
+
         return {
             send: (event: string, data: object | string, id?: string): void => {
-                if (!res.writable) return;
+                if (!open()) return;
 
                 if (/[\r\n]/.test(event) || /[\r\n\0]/.test(id ?? '')) throw new TypeError('Invalid SSE metadata');
                 const lines = (this.normalizeData(data) ?? '').split(/\r\n|\r|\n/);
@@ -275,10 +277,10 @@ export class ApiRouter {
                 res.write('\n');
             },
             heartbeat: (): void => {
-                if (res.writable) res.write(':heartbeat\n\n');
+                if (open()) res.write(':heartbeat\n\n');
             },
             close: (): void => {
-                if (res.writable) res.end();
+                if (open()) res.end();
             }
         }
     }
@@ -339,9 +341,7 @@ export class ApiRouter {
                 return;
             }
             this.json(res, { error: 'INTERNAL SERVER ERROR' }, 500);
-            if (process.env.DEBUG) {
-                console.error('Route error:', error);
-            }
+            console.error('Route error:', error);
         }
     }
 }

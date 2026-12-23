@@ -14,6 +14,8 @@ export function checkSpacing(app: ClientApp, gap: Spacing): void {
     app.table([], { styles: [{ width: 128 }] });
     // @ts-expect-error Numeric strings need a unit.
     app.div('', { gap: '12' });
+    // @ts-expect-error Zero is a number.
+    app.stack('', 'none');
     // @ts-expect-error Misspelled unit.
     app.card('', { padding: '12xp' });
     // @ts-expect-error Only lengths or presets are allowed for panel spacing.

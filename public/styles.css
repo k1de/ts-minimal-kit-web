@@ -36,7 +36,6 @@
     --danger-text: color-mix(in srgb, var(--danger) 66%, black);
 
     /* Spacing */
-    --space-none: 0;
     --space-s: 0.5rem;
     --space-m: 1rem;
     --space-l: 1.5rem;
@@ -120,11 +119,12 @@ body {
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 :where(button, input, select, textarea) { font: inherit; }
 img, canvas { max-width: 100%; }
-:where(img) { height: auto; }
+:where(img) { object-fit: contain; }
+:where(img[width]) { height: auto; }
 :where(.main, .modal, .overlay-container, .toast) { overflow-wrap: anywhere; }
 :where(pre, .table, .tabs, .btn) { overflow-wrap: normal; }
-:where(h1, h2, h3, h4, h5, h6) { line-height: var(--line); }
 
+:where(h1, h2, h3, h4, h5, h6) { line-height: var(--line); }
 h1, h2, h3 { font-weight: 620; letter-spacing: -0.025em; }
 h1 { font-size: 1.75rem; }
 h2 { font-size: 1.25rem; }
@@ -132,6 +132,7 @@ h3 { font-size: 1rem; }
 h4, h5, h6 { font-size: 0.875rem; }
 h1, h2, h3, h4, h5, h6, p { color: var(--text); }
 div { color: var(--text-secondary); }
+hr { border: 0; border-top: 1px solid var(--border); }
 
 .btn, .tab, .nav-item, .sidebar-item, .label { font-weight: 500; }
 .label, .table { font-size: 0.875rem; line-height: var(--line); }
@@ -240,6 +241,7 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
     flex-shrink: 0;
 }
 
+:where(.nav-brand, .sidebar-brand):empty { display: none; }
 :where(.nav-brand, .sidebar-brand) > a {
     color: inherit;
     text-decoration: none;
@@ -380,7 +382,7 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
     border: 1px solid var(--border);
     border-radius: var(--radius-l);
     padding: 1.25rem;
-    overflow: hidden;
+    overflow: clip; /* With hidden a scrolling stack squeezes it */
 }
 
 :where(.card) .card { background: var(--bg); }
@@ -476,6 +478,11 @@ ol {
     appearance: auto;
     cursor: pointer;
 }
+/* A height, because Safari ignores the minimum. A larger font needs its line, a larger padding its content */
+.select:where(:not([multiple], [size])) {
+    height: max(var(--control), 1lh + 0.5rem + 2px);
+    min-height: min-content;
+}
 
 .textarea {
     padding-block: 0.5rem;
@@ -507,6 +514,7 @@ ol {
 
 .checkbox input,
 .radio input {
+    flex-shrink: 0;
     width: 1rem;
     height: 1rem;
     accent-color: var(--primary);
@@ -539,7 +547,7 @@ ol {
     text-decoration: none;
 }
 
-.btn:not(:disabled):hover {
+.btn:where(:not(:disabled)):hover {
     background-image: var(--hover-image);
 }
 
@@ -593,14 +601,7 @@ ol {
 }
 
 /* === Dropdown === */
-.dropdown {
-    min-width: auto;
-    max-width: 100%;
-    flex-shrink: 0;
-    position: relative;
-    display: inline-block;
-}
-
+.dropdown { display: contents; } /* Its button takes part in the layout around */
 .dropdown-menu:not(:popover-open) { display: none; }
 
 .dropdown-menu {
@@ -627,7 +628,7 @@ ol {
     overflow-wrap: anywhere;
 }
 
-.dropdown-item:enabled:is(:hover, :focus-visible) {
+.dropdown-item:where(:not(:disabled)):is(:hover, :focus-visible) {
     background: var(--bg-secondary);
 }
 
@@ -723,7 +724,7 @@ pre code {
 .accordion {
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    overflow: hidden;
+    overflow: clip;
 }
 
 .accordion-item {
@@ -930,7 +931,7 @@ pre code {
     color: var(--text);
 }
 
-.table tbody tr:last-child td { border-bottom: 0; }
+.table :where(tbody tr:last-child) td { border-bottom: 0; }
 
 /* Numbers: the first column stays left, the rest align right */
 .table-numbers :is(th, td):not(:first-child) {
@@ -997,15 +998,13 @@ pre code {
     box-shadow: var(--shadow-l);
     width: fit-content;
     min-width: 10vw;
-    max-width: min(90vw, 56rem);
+    max-width: 90vw;
     max-height: 90dvh;
     overflow: auto;
     margin: auto;
     padding: 1.25rem;
 }
 
-/* Scroll the dialog without shrinking cards and clipping their content. */
-:where(.modal.stack) > * { flex-shrink: 0; }
 .modal:not([open]) { display: none; }
 .modal::backdrop { background: rgba(0, 0, 0, 0.5); }
 [data-theme='dark'] .modal::backdrop { background: rgba(0, 0, 0, 0.7); }
@@ -1086,11 +1085,6 @@ body:has(.modal[open]) { overflow: hidden; }
 /* ──────────────────────────────────────────
    Component-Specific Utilities
    ────────────────────────────────────────── */
-
-/* Table fits content width (alias for .w-fit) */
-.table-fit {
-    width: fit-content;
-}
 
 /* Center-align all table cells */
 .table-center td,

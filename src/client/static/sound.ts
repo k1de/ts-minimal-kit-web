@@ -333,8 +333,7 @@ function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = 
     // a new sound cuts the previous one
     const player = new Audio();
     let request = 0;
-    let enabled = true;
-    try { enabled = localStorage.getItem('sound') !== 'off'; } catch { /* Storage is optional. */ }
+    let unsaved: boolean | undefined; // The setting while storage refuses it
 
     function url(type: SoundType, long: boolean): Promise<string> {
         const key = `${type}${long ? '-long' : ''}`;
@@ -373,14 +372,16 @@ function createSound({ autoplayUnlock = false }: { autoplayUnlock?: boolean } = 
         }
     }) as Sound;
     Object.defineProperty(sound, 'enabled', {
-        get: () => enabled,
+        get: () => {
+            try { return unsaved ?? localStorage.getItem('sound') !== 'off'; } catch { return true; }
+        },
         set: (value: boolean) => {
-            enabled = value;
-            if (!enabled) {
+            if (!value) {
                 request++;
                 player.pause();
             }
-            try { localStorage.setItem('sound', value ? 'on' : 'off'); } catch { /* Storage is optional. */ }
+            unsaved = undefined;
+            try { localStorage.setItem('sound', value ? 'on' : 'off'); } catch { unsaved = value; }
         },
     });
 

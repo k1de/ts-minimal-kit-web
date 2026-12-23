@@ -1,6 +1,7 @@
 // server.ts - Minimal static file server with API support (static file)
 
-import { createServer, IncomingMessage, ServerResponse } from 'node:http';
+import { createServer } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { promises as fs } from 'node:fs';
 import { join, extname, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -106,6 +107,21 @@ function decodePath(pathname: string): string {
 // A path with a dot-named segment, URL or file system separators
 const isHidden = (path: string) => path.split(/[\\/]/).some((part) => part.startsWith('.') && part !== '.well-known');
 
+// Physical path of a file whose address spells every name as its folder does. macOS and Windows would also open
+// `secret` as `Secret` or `ſecret`, past the hooks. Accents and `й` may be stored decomposed, that is the same name
+async function exactPath(root: string, path: string): Promise<string> {
+    let real = root;
+    for (const name of path.split(sep)) {
+        const next = await fs.realpath(join(real, name));
+        // A symlink leads elsewhere, another spelling does too: only the folder tells them apart
+        if (next !== join(real, name) && !(await fs.readdir(real)).some((entry) => entry === name || entry.normalize() === name)) {
+            throw new Error('Not public');
+        }
+        real = next;
+    }
+    return real;
+}
+
 // Serve static files
 async function serveStatic(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     try {
@@ -127,7 +143,8 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, url: URL):
 
         // Hidden files stay private (except .well-known) by the requested and the physical path,
         // so a symlink can lead neither into a hidden folder of the public directory nor, unless allowed, outside it
-        const [root, real] = await Promise.all([fs.realpath(PUBLIC_DIR), fs.realpath(filePath)]);
+        const root = await fs.realpath(PUBLIC_DIR);
+        const real = await exactPath(root, relative(PUBLIC_DIR, filePath));
         const inside = real.startsWith(root + sep);
         if (isHidden(pathname) || (inside ? isHidden(relative(root, real)) : !FOLLOW_SYMLINKS)) {
             throw new Error('Not public'); // Same 404 as a missing file
@@ -176,9 +193,7 @@ async function runHooks(
         try {
             await hook(req, res, url);
         } catch (err) {
-            if (process.env.DEBUG) {
-                console.error('Hook error:', err);
-            }
+            console.error('Hook error:', err);
             if (stopOnError) {
                 return false;
             }
@@ -215,12 +230,11 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     // Unparsable URL (e.g. malformed Host header): 400 before any hook
     let url: URL;
     try {
-        url = new URL(req.url || '/', `http://${req.headers.host}`);
-    } catch (err) {
-        // Client error, not a server one: logged like hook/route errors
-        if (process.env.DEBUG) {
-            console.error('Bad request:', err);
-        }
+        // Joined, not resolved: "//localhost/x" would otherwise bring a host of its own past the check below
+        url = new URL(`http://${req.headers.host}${req.url}`);
+        // Hooks see the same path as the file lookup, "/.//admin" is "/admin"
+        url.pathname = url.pathname.replace(/\/{2,}/g, '/');
+    } catch {
         res.writeHead(400, { 'Content-Type': 'text/plain' });
         res.end('400 Bad Request');
         return;

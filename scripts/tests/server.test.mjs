@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, get as httpGet } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +39,9 @@ async function launch(t, file, ...flags) {
             probe.close(() => done(port));
         });
     });
-    const server = spawn(process.execPath, [file, '--port', String(port), '--host', '127.0.0.1', ...flags], { stdio: 'ignore' });
+    const server = spawn(process.execPath, [file, '--port', String(port), '--host', '127.0.0.1', ...flags], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const errors = [];
+    server.stderr.on('data', chunk => errors.push(chunk));
     const stop = () => server.exitCode ?? new Promise(done => server.once('exit', done).kill());
     t.after(() => server.kill('SIGKILL'));
     const get = (path, host = '127.0.0.1:' + port) => new Promise((done, fail) => {
@@ -48,10 +51,11 @@ async function launch(t, file, ...flags) {
         }).on('error', fail);
     });
     for (let i = 0; i < 50 && !(await get('/').catch(() => null)); i++) await new Promise(done => setTimeout(done, 100));
-    return { get, stop, port, url: 'http://127.0.0.1:' + port };
+    return { get, stop, port, errors, url: 'http://127.0.0.1:' + port };
 }
 
-test('invalid request JSON is 400, large bodies 413, handler errors 500', async () => {
+test('invalid request JSON is 400, large bodies 413, handler errors 500 and go to the console', async t => {
+    const log = t.mock.method(console, 'error', () => {});
     const api = new ApiRouter();
     api.bodyLimit = 8;
     api.post('/json', async (req, res) => api.json(res, { data: await api.parseBody(req) }));
@@ -70,8 +74,32 @@ test('invalid request JSON is 400, large bodies 413, handler errors 500', async 
         assert.equal(res.statusCode, status);
         if (status === 200) assert.deepEqual(JSON.parse(res.text), { data: 'пр' });
     }
+    assert.deepEqual(log.mock.calls.map(({ arguments: [, error] }) => error.message), ['application error']);
     assert.equal(await api.parseBody(request(['12345678'])), 12345678);
     assert.equal(await api.parseBody(request(['123456789']), 9), 123456789);
+});
+
+test('an upload the client breaks off is not a server error', async t => {
+    const log = t.mock.method(console, 'error', () => {});
+    const api = new ApiRouter();
+    api.post('/json', async (req, res) => api.json(res, { data: await api.parseBody(req) }));
+    api.post('/later', async (req, res) => {
+        await new Promise(resolve => req.once('close', resolve)); // The client is gone before the body is read
+        api.json(res, { data: await api.parseBody(req) });
+    });
+    for (const path of ['/json', '/later']) await t.test(path, async t => assert.equal(await new Promise(resolve => {
+        const server = createServer((req, res) => {
+            socket.destroy();
+            api.handle(req, res, new URL('http://localhost' + path)).then(() => resolve(res.statusCode));
+        });
+        t.after(() => server.close());
+        let socket;
+        server.listen(0, '127.0.0.1', () => {
+            socket = connect(server.address().port, '127.0.0.1');
+            socket.write(`POST ${path} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\npart`);
+        });
+    }), 400));
+    assert.equal(log.mock.callCount(), 0);
 });
 
 test('every method: a write from another site needs a crossSite route', async () => {
@@ -160,6 +188,8 @@ test('static files: allowed hosts on loopback, hidden files and symlinks out of 
     writeFileSync(join(dir, 'public/.env'), 'secret');
     writeFileSync(join(dir, 'public/.well-known/security.txt'), 'contact');
     writeFileSync(join(dir, 'public/sub/page.txt'), 'page');
+    const letter = '\u0439.txt'; // й, macOS may keep it as и + a mark
+    writeFileSync(join(dir, 'public', letter.normalize('NFD')), 'letter');
     writeFileSync(join(dir, 'outside/secret.txt'), 'secret');
     writeFileSync(join(dir, 'outside/.env'), 'secret');
     link(join(dir, 'outside'), join(dir, 'public/linked'));
@@ -173,10 +203,18 @@ test('static files: allowed hosts on loopback, hidden files and symlinks out of 
     assert.deepEqual(await get('/', 'localhost:' + port), [200, 'home']);
     assert.deepEqual(await get('/', 'app.test'), [200, 'home']);
     assert.equal((await get('/', 'evil.test:' + port))[0], 403); // DNS rebinding
-    assert.equal((await get('/api/health', 'evil.test'))[0], 403);
+    for (const path of ['/api/health', '//localhost/api/health', '/\\localhost/api/health', 'http://localhost/api/health']) {
+        assert.ok([400, 403].includes((await get(path, 'evil.test'))[0]), path);
+    }
     assert.equal((await get('/.env'))[0], 404);
     assert.deepEqual(await get('/.well-known/security.txt'), [200, 'contact']);
     assert.deepEqual(await get('/alias/page.txt'), [200, 'page']);
+    assert.deepEqual(await get('/' + encodeURIComponent(letter.normalize('NFD'))), [200, 'letter']);
+    if (process.platform === 'darwin') assert.deepEqual(await get('/' + encodeURIComponent(letter)), [200, 'letter']);
+    // Exact names on every system, or a hook that guards /sub misses the rest
+    for (const path of ['/Sub/page.txt', '/%C5%BFub/page.txt', '/sub/PAGE.txt', '/Alias/page.txt', '/INDEX.html']) {
+        assert.equal((await get(path))[0], 404, path);
+    }
     for (const path of [
         '/linked/secret.txt', '/conf/key.txt', '/.private/key.txt', '/sub/../.env', '/%2eenv', '/.ENV', '//.env',
         '/../outside/secret.txt', '/%2e%2e/outside/secret.txt', '/..%2foutside/secret.txt', '/..\\outside\\secret.txt',
@@ -218,7 +256,7 @@ test('requests end to end: static files, routes, hooks, errors, streams and shut
         api.get('/api/note', (_req, res) => { const stream = api.sse(res); stream.send('note', { a: 1 }); stream.heartbeat(); stream.close(); });
         api.get('/api/open', (_req, res) => { api.sse(res).heartbeat(); });
     `);
-    const { url, stop } = await launch(t, join(dir, 'app.mjs'), '--public', join(dir, 'public'));
+    const { url, stop, errors } = await launch(t, join(dir, 'app.mjs'), '--public', join(dir, 'public'));
     const failure = '{"error":"INTERNAL SERVER ERROR"}';
     for (const [path, status, type, body, options] of [
         ['/', 200, 'text/html', 'home'],
@@ -231,6 +269,7 @@ test('requests end to end: static files, routes, hooks, errors, streams and shut
         ['/api/missing', 404, 'application/json', '{"error":"Not found"}'],
         ['/apiv2', 200, 'application/json', '{"v":2}'],
         ['/ping', 200, null, 'pong'],
+        ['//ping', 200, null, 'pong'], // Hooks cannot be passed by with another spelling
         ['/old/apiv2', 200, 'application/json', '{"v":2}'],
         ['/hook-error', 500, 'text/plain', '500 Internal Server Error'],
         ['/api/hook-error', 500, 'application/json', failure],
@@ -253,6 +292,8 @@ test('requests end to end: static files, routes, hooks, errors, streams and shut
     const stream = await fetch(url + '/api/open');
     assert.equal(await stop(), 0, 'An open stream must not block shutdown');
     await assert.rejects(stream.text());
+    const log = Buffer.concat(errors).toString();
+    for (const line of ['Hook error: Error: hook', 'Hook error: Error: ignored', 'Route error: Error: route']) assert.ok(log.includes(line), line);
 });
 
 test('compression honors q, case, explicit exclusion, wildcard and Vary', () => {
@@ -290,4 +331,41 @@ test('SSE emits one data field per line and checks metadata before writing', () 
     stream.send('note', 'a\r\nb\rc\n', '42');
     stream.close();
     assert.equal(res.text, 'id: 42\nevent: note\ndata: a\ndata: b\ndata: c\ndata: \n\n');
+});
+
+test('an event stream does no work for a client that has left', async t => {
+    const api = new ApiRouter();
+    let left;
+    const closed = new Promise(resolve => { left = resolve; });
+    const server = createServer((_req, res) => {
+        const stream = api.sse(res);
+        stream.heartbeat();
+        res.once('close', () => left(stream));
+    });
+    t.after(() => server.close());
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const client = new AbortController();
+    await fetch(`http://127.0.0.1:${server.address().port}`, { signal: client.signal });
+    client.abort();
+    const stream = await closed;
+    stream.send('note', { toJSON: () => assert.fail('The data was prepared for nobody') });
+    stream.heartbeat();
+    stream.close();
+});
+
+test('an event stream ignores what comes after its end', async t => {
+    const api = new ApiRouter();
+    const server = createServer((_req, res) => {
+        const stream = api.sse(res);
+        stream.send('note', 'First\nSecond', '1');
+        stream.close();
+        stream.send('note', 'Late');
+        stream.heartbeat();
+        stream.close();
+    });
+    t.after(() => server.close());
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    const text = await (await fetch(`http://127.0.0.1:${port}`)).text();
+    assert.equal(text, 'id: 1\nevent: note\ndata: First\ndata: Second\n\n');
 });
