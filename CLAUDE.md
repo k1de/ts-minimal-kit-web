@@ -127,7 +127,7 @@ await api.jsonZip(req, res, report); // Large responses
 const body = await api.parseBody(req); // Validate it. The router answers 400 and 413 itself
 ```
 
--   **Auth:** in `hooks.before`. Without `--host 127.0.0.1` the server listens on all interfaces.
+-   **Auth:** in `hooks.before`. Without `--host 127.0.0.1` the server listens on all interfaces, with it a domain behind a proxy needs `--allowed-hosts`.
 -   **Private files:** outside `public/`, everything there is served.
 -   **Other sites:** their writes get 403, `{ crossSite: true }` opens a route.
 -   **Flags:** the kit owns `--port/-p`, `--host/-h`, `--public/-d`, `--allowed-hosts`, `--follow-symlinks`. Read yours with a separate `parseArgs({ options, strict: false })`.

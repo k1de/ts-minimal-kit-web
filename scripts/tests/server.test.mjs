@@ -39,8 +39,10 @@ async function launch(t, file, ...flags) {
             probe.close(() => done(port));
         });
     });
-    const server = spawn(process.execPath, [file, '--port', String(port), '--host', '127.0.0.1', ...flags], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const server = spawn(process.execPath, [file, '--port', String(port), '--host', '127.0.0.1', ...flags], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const output = [];
     const errors = [];
+    server.stdout.on('data', chunk => output.push(chunk));
     server.stderr.on('data', chunk => errors.push(chunk));
     const stop = () => server.exitCode ?? new Promise(done => server.once('exit', done).kill());
     t.after(() => server.kill('SIGKILL'));
@@ -51,7 +53,7 @@ async function launch(t, file, ...flags) {
         }).on('error', fail);
     });
     for (let i = 0; i < 50 && !(await get('/').catch(() => null)); i++) await new Promise(done => setTimeout(done, 100));
-    return { get, stop, port, errors, url: 'http://127.0.0.1:' + port };
+    return { get, stop, port, output, errors, url: 'http://127.0.0.1:' + port };
 }
 
 test('invalid request JSON is 400, large bodies 413, handler errors 500 and go to the console', async t => {
@@ -197,12 +199,13 @@ test('static files: allowed hosts on loopback, hidden files and symlinks out of 
 
     const start = (...flags) => launch(t, fileURLToPath(compiled('app.js')), '--public', join(dir, 'public'), ...flags);
     t.after(() => rmSync(dir, { force: true, recursive: true }));
-    const { get, port } = await start('--allowed-hosts', 'App.test');
+    const { get, port, output } = await start('--allowed-hosts', 'App.test');
 
     assert.deepEqual(await get('/'), [200, 'home']);
     assert.deepEqual(await get('/', 'localhost:' + port), [200, 'home']);
     assert.deepEqual(await get('/', 'app.test'), [200, 'home']);
-    assert.equal((await get('/', 'evil.test:' + port))[0], 403); // DNS rebinding
+    assert.deepEqual(await get('/', 'evil.test:' + port), [403, '403 Forbidden']); // DNS rebinding
+    assert.match(output.join(''), /\(hosts: localhost, app\.test\)/);
     for (const path of ['/api/health', '//localhost/api/health', '/\\localhost/api/health', 'http://localhost/api/health']) {
         assert.ok([400, 403].includes((await get(path, 'evil.test'))[0]), path);
     }
@@ -226,6 +229,7 @@ test('static files: allowed hosts on loopback, hidden files and symlinks out of 
 
     const open = await start('--follow-symlinks');
     assert.deepEqual(await open.get('/linked/secret.txt'), [200, 'secret']);
+    assert.match(open.output.join(''), /\(hosts: localhost, add others with --allowed-hosts\)/);
     assert.equal((await open.get('/linked/.env'))[0], 404);
     assert.equal((await open.get('/conf/key.txt'))[0], 404);
 });

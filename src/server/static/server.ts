@@ -245,7 +245,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
         if (!hostAllowed(url)) {
             // DNS rebinding: another domain resolving to this loopback-only server
             res.writeHead(403, { 'Content-Type': 'text/plain' });
-            res.end('403 Forbidden: unknown host, add it with --allowed-hosts or ALLOWED_HOSTS');
+            res.end('403 Forbidden');
         } else if (!(await runHooks(hooks.before, req, res, url, true))) {
             // Before hooks: a throwing hook fails the request with 500, never lets it through
             sendServerError(res, isApiPath(url.pathname));
@@ -273,7 +273,13 @@ server.listen(PORT, HOST, () => {
     const cyan = '\x1b[36m';
     const reset = '\x1b[0m';
     // Without --host the server is reachable from the network too, not only via localhost
-    const scope = HOST ? '' : `  ${dim}(all network interfaces)${reset}`;
+    const notes = HOST ? [] : ['all network interfaces'];
+    // Other hosts get a bare 403, so the allowed ones are named here
+    if (CHECK_HOST) {
+        const hosts = [...new Set(['localhost', ...ALLOWED_HOSTS])].join(', ');
+        notes.push(`hosts: ${hosts}${ALLOWED_HOSTS.length ? '' : ', add others with --allowed-hosts'}`);
+    }
+    const scope = notes.length ? `  ${dim}(${notes.join('; ')})${reset}` : '';
     console.log(`
   ${dim}ts-minimal-kit-web${reset}
 

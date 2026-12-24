@@ -499,7 +499,7 @@ Everything in the public directory is served, except hidden files (`.well-known`
 
 ```bash
 node dist/app.js --follow-symlinks            # Open such symlinks, e.g. uploads on another disk
-node dist/app.js --host 127.0.0.1             # Local only, answers to loopback names
+node dist/app.js --host 127.0.0.1             # Local only, other hosts get 403
 node dist/app.js --host 127.0.0.1 --allowed-hosts example.com  # Behind a proxy
 ```
 
