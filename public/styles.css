@@ -48,6 +48,7 @@
     --transition: 150ms ease;
     --shadow: 1px 2px 4px color-mix(in srgb, var(--shadow-color) 8%, transparent);
     --shadow-l: 2px 4px 8px color-mix(in srgb, var(--shadow-color) 8%, transparent);
+    --shadow-sidebar: 1px 4px 4px color-mix(in srgb, var(--shadow-color) 8%, transparent); /* As low as its blur: stays off the nav */
     --nav-height: 0px; /* Measured by ClientApp */
 
     /* Stripe */
@@ -91,12 +92,13 @@
     --danger-text: color-mix(in srgb, var(--danger) 66%, white);
 
     /* Stripe */
-    --stripe: rgba(255, 255, 255, 0.03);
+    --stripe: rgba(255, 255, 255, 0.02);
     --stripe-hover: rgba(255, 255, 255, 0.09);
 
     /* Adjusted shadows for dark theme */
     --shadow: 1px 2px 4px color-mix(in srgb, var(--shadow-color) 16%, transparent);
     --shadow-l: 2px 4px 8px color-mix(in srgb, var(--shadow-color) 16%, transparent);
+    --shadow-sidebar: 1px 4px 4px color-mix(in srgb, var(--shadow-color) 16%, transparent);
 }
 
 /* === Reset === */
@@ -200,12 +202,13 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
     overflow-y: auto;
 }
 
-@media (min-width: 769px) {
+@media (width > 768px) {
     .sticky-menus .sidebar {
         position: sticky;
         top: var(--nav-height);
         height: calc(100dvh - var(--nav-height));
         align-self: start;
+        z-index: 1; /* Covers the shadow of the nav: together they look like one panel */
     }
 }
 
@@ -218,6 +221,7 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
 }
 
 .nav {
+    box-shadow: var(--shadow);
     display: flex;
     align-items: center;
     overflow: hidden;
@@ -260,6 +264,7 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
 
 /* === Sidebar === */
 .sidebar {
+    box-shadow: var(--shadow-sidebar);
     overflow-y: auto;
     overflow-wrap: anywhere;
 }
