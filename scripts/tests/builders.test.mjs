@@ -181,7 +181,7 @@ test('type adds one styled class, no type is the same as default', () => {
 test('icons stand in one group each and are hidden from assistive technology until they get a name', () => {
     const groups = Object.values(iconGroups).flatMap(Object.keys);
     assert.deepEqual(Object.keys(icons), groups, 'An icon is missing or stands in two groups');
-    for (const outline of Object.values(icons)) assert.match(outline, /^<path d="M[\d\s.,a-zA-Z-]+"\/>$/);
+    for (const outline of Object.values(icons)) assert.match(outline, /^<path( fill="currentColor")? d="M[\d\s.,a-zA-Z-]+"\/>$/);
     const attrs = options => parse(app.icon('', options))[0].attrs;
     assert.deepEqual(attrs(), { 'aria-hidden': 'true', class: 'icon' });
     for (const name of ['aria-label', 'aria-labelledby']) {
