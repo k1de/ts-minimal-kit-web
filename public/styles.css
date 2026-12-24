@@ -53,7 +53,6 @@
 
     /* Stripe */
     --stripe: rgba(0, 0, 0, 0.02);
-    --stripe-hover: rgba(0, 0, 0, 0.06);
 
     /* Utils */
     --hover-image: linear-gradient(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.1));
@@ -93,7 +92,6 @@
 
     /* Stripe */
     --stripe: rgba(255, 255, 255, 0.02);
-    --stripe-hover: rgba(255, 255, 255, 0.09);
 
     /* Adjusted shadows for dark theme */
     --shadow: 1px 2px 4px color-mix(in srgb, var(--shadow-color) 16%, transparent);
@@ -1120,7 +1118,7 @@ body:has(.modal[open]) { overflow: hidden; }
     background: var(--stripe);
 }
 .table-striped tbody tr:nth-child(even):hover {
-    background: var(--stripe-hover);
+    background: var(--bg-secondary);
 }
 
 /* Compact accordion title & content */
