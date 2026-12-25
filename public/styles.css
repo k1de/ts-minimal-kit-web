@@ -2,10 +2,10 @@
 :root {
     color-scheme: light;
     /* Core color palette - minimal set */
-    --primary: #5577ff; /* #3993e1 */
-    --success: #2f9e44;
-    --danger: #e03131;
-    --warning: #e67700;
+    --primary: #7778ed; /* #3993e1 */
+    --success: #3f9e51;
+    --danger: #e04346;
+    --warning: #e68d2d;
     --shadow-color: black;
 
     /* Light theme colors */
