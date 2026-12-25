@@ -46,9 +46,7 @@
     --radius: 0.625rem;
     --radius-l: 1.125rem;
     --transition: 150ms ease;
-    --shadow: 1px 2px 4px color-mix(in srgb, var(--shadow-color) 8%, transparent);
-    --shadow-l: 2px 4px 8px color-mix(in srgb, var(--shadow-color) 8%, transparent);
-    --shadow-sidebar: 1px 4px 4px color-mix(in srgb, var(--shadow-color) 8%, transparent); /* As low as its blur: stays off the nav */
+    --shadow: 0 0 4px color-mix(in srgb, var(--shadow-color) 16%, transparent);
     --nav-height: 0px; /* Measured by ClientApp */
 
     /* Stripe */
@@ -94,9 +92,7 @@
     --stripe: rgba(255, 255, 255, 0.02);
 
     /* Adjusted shadows for dark theme */
-    --shadow: 1px 2px 4px color-mix(in srgb, var(--shadow-color) 16%, transparent);
-    --shadow-l: 2px 4px 8px color-mix(in srgb, var(--shadow-color) 16%, transparent);
-    --shadow-sidebar: 1px 4px 4px color-mix(in srgb, var(--shadow-color) 16%, transparent);
+    --shadow: 0 0 4px color-mix(in srgb, var(--shadow-color) 32%, transparent);
 }
 
 /* === Reset === */
@@ -220,6 +216,7 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
 
 .nav {
     box-shadow: var(--shadow);
+    clip-path: inset(0 0 -100vmax); /* The shadow falls on the content only */
     display: flex;
     align-items: center;
     overflow: hidden;
@@ -262,7 +259,8 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
 
 /* === Sidebar === */
 .sidebar {
-    box-shadow: var(--shadow-sidebar);
+    box-shadow: var(--shadow);
+    clip-path: inset(0 -100vmax 0 0);
     overflow-y: auto;
     overflow-wrap: anywhere;
 }
@@ -382,13 +380,11 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
 .card {
     min-width: 0;
     background: var(--surface);
-    border: 1px solid var(--border);
     border-radius: var(--radius-l);
+    box-shadow: var(--shadow);
     padding: 1.25rem;
     overflow: clip; /* With hidden a scrolling stack squeezes it */
 }
-
-:where(.card) .card { background: var(--bg); }
 
 /* A type paints a gradient of its color */
 .card-primary { --card-color: var(--primary); }
@@ -400,7 +396,6 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
 .card-warning,
 .card-danger {
     background: linear-gradient(120deg, color-mix(in srgb, var(--card-color) 10%, var(--surface)), var(--surface) 78%);
-    border-color: color-mix(in srgb, var(--card-color) 25%, var(--border));
 }
 
 /* Fix for regular ul/ol lists */
@@ -474,17 +469,31 @@ ol {
     outline: 1px solid transparent; /* Visible in forced colors */
 }
 
+.input:disabled,
+.select:disabled,
+.textarea:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 /* Fills a file field inside its padding and border, or it sticks to the top */
 .input::file-selector-button { height: calc(var(--control) - 0.5rem - 2px); }
 
-.select {
-    appearance: auto;
-    cursor: pointer;
-}
-/* A height, because Safari ignores the minimum. A larger font needs its line, a larger padding its content */
+.select { cursor: pointer; }
+/* Safari ignores the radius and padding of a system select. Two arrows as high as a capital letter, a menu button has one */
 .select:where(:not([multiple], [size])) {
-    height: max(var(--control), 1lh + 0.5rem + 2px);
-    min-height: min-content;
+    appearance: none;
+    padding-right: 1.625rem;
+    background:
+        conic-gradient(from 135deg at top, transparent, currentColor 8deg 82deg, transparent 90deg) right -0.875rem top calc(50% - 0.25rem) / 0.5rem 0.25rem no-repeat content-box border-box,
+        conic-gradient(from -45deg at bottom, transparent, currentColor 8deg 82deg, transparent 90deg) right -0.875rem top calc(50% + 0.25rem) / 0.5rem 0.25rem no-repeat content-box border-box
+        var(--bg);
+}
+
+/* The browser removes gradients there, its own arrow brings its own space */
+.select:autofill { appearance: auto; padding-right: 0.75rem; background-image: none; }
+@media (forced-colors: active) {
+    .select { appearance: auto; padding-right: 0.75rem; }
 }
 
 .textarea {
@@ -613,9 +622,9 @@ ol {
     inset: auto;
     margin: 0;
     background: var(--surface);
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius);
-    box-shadow: var(--shadow-l);
+    box-shadow: var(--shadow);
     max-width: calc(100vw - 16px);
     max-height: min(60vh, var(--dropdown-space, 60vh));
     overflow: auto;
@@ -725,8 +734,8 @@ pre code {
 
 /* === Accordion === */
 .accordion {
-    border: 1px solid var(--border);
     border-radius: var(--radius);
+    box-shadow: var(--shadow);
     overflow: clip;
 }
 
@@ -791,7 +800,7 @@ pre code {
     width: max-content;
     max-width: min(480px, calc(100vw - var(--space-l) * 2));
     animation: slideIn 200ms ease;
-    box-shadow: var(--shadow-l);
+    box-shadow: var(--shadow);
 }
 
 /* A circle on the corner */
@@ -996,9 +1005,9 @@ pre code {
 .modal {
     background: var(--surface);
     color: var(--text);
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius-l);
-    box-shadow: var(--shadow-l);
+    box-shadow: var(--shadow);
     width: fit-content;
     min-width: 10vw;
     max-width: 90vw;
@@ -1072,8 +1081,8 @@ body:has(.modal[open]) { overflow: hidden; }
 .progress::-webkit-progress-value { background: currentColor; }
 .progress::-moz-progress-bar { background: currentColor; }
 
-/* Drawn with color alone: keep it in forced colors and in print */
-.badge:where(:empty), .spinner, .progress {
+/* The color has a meaning: keep it in forced colors and in print */
+.badge, .alert, .toast, .spinner, .progress, .btn-primary, .btn-success, .btn-warning, .btn-danger {
     forced-color-adjust: none; /* Firefox */
     forced-color-adjust: preserve-parent-color; /* Chrome: without a type take the forced color of the text */
     print-color-adjust: exact;
@@ -1200,6 +1209,7 @@ body:has(.modal[open]) { overflow: hidden; }
 
     /* Sidebar */
     .sidebar {
+        clip-path: inset(0 0 -100vmax);
         padding-right: 0;
         padding-left: 0;
         display: flex;
@@ -1251,6 +1261,35 @@ body:has(.modal[open]) { overflow: hidden; }
     .toast, .spinner { animation: none; }
     .btn, .input, .select, .textarea, .tab, .accordion-title, .accordion-title::before,
     .nav-item, .sidebar-item, .alert, .toast, .toast-close { transition: none; }
+}
+
+/* Shadows are pale in print, forced colors remove them */
+@media print, (forced-colors: active) {
+    .card, .dropdown-menu, .accordion, .modal { border: 1px solid var(--border); box-shadow: none; }
+    .card-primary, .card-success, .card-warning, .card-danger { border-color: var(--card-color); }
+    .nav, .sidebar { outline: 1px solid var(--border); }
+}
+
+@media (forced-colors: active) {
+    /* Only the border has the color of the type, the content keeps forced colors */
+    .card-primary, .card-success, .card-warning, .card-danger {
+        forced-color-adjust: none;
+        background: Canvas;
+        color: CanvasText;
+    }
+    :where(.card) > * { forced-color-adjust: auto; }
+
+    .tab { border-bottom-color: Canvas; }
+    .tab.active, .btn[aria-pressed="true"], .accordion-title:hover { border-color: Highlight; color: Highlight; }
+    :is(.btn, .tab, .nav-item, .sidebar-item, .dropdown-item):where(:not(:disabled)):hover {
+        forced-color-adjust: none; /* No forced colors inside: the rule sets them itself, over inline ones too */
+        transition: none;
+        background: Highlight !important;
+        border-color: Highlight;
+        color: HighlightText !important;
+
+        :not(.badge) { color: inherit !important; }
+    }
 }
 
 /* === Print styles === */

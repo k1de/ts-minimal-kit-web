@@ -68,7 +68,7 @@ test('zero and false survive as text and form values, disabled stays boolean', (
     assert.match(field, />0<\/p>/);
     assert.match(field, /value="false"/);
     assert.doesNotMatch(field, /disabled/);
-    assert.match(ui.dropdown(0, []), />0&nbsp;▼<\/button>/);
+    assert.match(ui.dropdown(0, []), />0<span>▼<\/span><\/button>/);
     assert.match(ui.select({ options: [{ text: 0, value: false }], selected: false }), /value="false" selected>0</);
 });
 

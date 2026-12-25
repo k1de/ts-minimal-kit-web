@@ -118,7 +118,6 @@ type UtilityClass =
     // Shadow
     | 'shadow-none'
     | 'shadow'
-    | 'shadow-l'
     // Component-Specific
     | 'accordion-compact'
     | 'btn-ghost'
@@ -1468,7 +1467,7 @@ class ClientApp {
         const container = { id, hidden };
         this.prepare(container, (el) => this.bindDropdown(el));
         const label = String(text ?? '');
-        const button = this.button(label ? `${label}&nbsp;▼` : '▼', {
+        const button = this.button(label ? `${label}<span>▼</span>` : '▼', {
             ...base, id: `${id}-btn`, 'aria-controls': menuId, 'aria-expanded': false,
         });
         const actions = items.map(({ text, ...item }, i) => {

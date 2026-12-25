@@ -333,7 +333,7 @@ async function checkComponents() {
     }
     app.html(app.select({ id: 'roomy', options: [{ value: 'a', text: 'Text' }], style: { padding: 16 } }) +
         app.card(app.text('One', { id: 'airy' }) + app.button('OK', { id: 'calm' }), { style: 'line-height: 2.5' }));
-    const { paddingTop, paddingBottom } = getComputedStyle(get('roomy')); // Safari has none
+    const { paddingTop, paddingBottom } = getComputedStyle(get('roomy'));
     assert(get('roomy').clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom) >= 14, 'A select with padding of its own cuts off its text');
     assert(get('airy').offsetHeight === 40 && get('calm').offsetHeight === 36, 'The line of a card reaches its text, not its button');
     app.html([1, 2, 3, 4, 5, 6].map(level => app.heading('One', level)).join(''));
@@ -573,7 +573,8 @@ async function checkComponents() {
         range.selectNodeContents(el);
         const css = getComputedStyle(el);
         const room = el.clientWidth ? el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) + 1 : Infinity;
-        return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size === 1
+        const parts = [...range.getClientRects()];
+        return Math.max(...parts.map(part => part.top)) < Math.min(...parts.map(part => part.bottom)) // One line
             && range.getBoundingClientRect().width <= room;
     };
     const badge = app.badge('In progress');

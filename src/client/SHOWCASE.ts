@@ -687,12 +687,12 @@ class ShowcaseApp extends ClientApp {
 
         this.section('Position Utilities',
             this.button('Show Centered Card', { type: 'primary', onclick: () => this.toggle('centered', true) }) +
-            this.source("this.card(content, { className: ['fixed', 'center', 'shadow-l', 'z-high'], style: { width: 'min(90vw, 360px)' } });") +
+            this.source("this.card(content, { className: ['fixed', 'center', 'z-high'], style: { width: 'min(90vw, 360px)' } });") +
             this.card(
                 this.heading('Centered Card') +
                 this.text('It stays in the middle of the window.') +
                 this.button('Close', { onclick: () => this.toggle('centered', false) }),
-                { id: 'centered', hidden: true, gap: 'm', className: ['fixed', 'center', 'shadow-l', 'z-high'], style: { width: 'min(90vw, 360px)' } }
+                { id: 'centered', hidden: true, gap: 'm', className: ['fixed', 'center', 'z-high'], style: { width: 'min(90vw, 360px)' } }
             )
         );
 

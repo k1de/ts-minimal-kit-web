@@ -111,4 +111,3 @@
 /* Shadow */
 .shadow-none { box-shadow: none; }
 .shadow { box-shadow: var(--shadow); }
-.shadow-l { box-shadow: var(--shadow-l); }
