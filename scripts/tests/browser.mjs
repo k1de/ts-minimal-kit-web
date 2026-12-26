@@ -404,6 +404,7 @@ async function checkComponents() {
     // Badges, icons and spinners take the height of the line they stand in, a single digit is a circle
     const size = el => el.getBoundingClientRect();
     const same = (...values) => Math.max(...values) - Math.min(...values) < 0.25;
+    const bodyLine = parseFloat(getComputedStyle(document.body).lineHeight);
     for (const [name, place] of Object.entries({
         text: content => app.text(content),
         ...Object.fromEntries([1, 2, 3, 4, 5, 6].map(level => ['h' + level, content => app.heading(content, level)])),
@@ -426,7 +427,12 @@ async function checkComponents() {
             if (badge) {
                 const { width, height } = size(badge);
                 assert(height > 0 && same(width, height) === (badge.textContent !== 'Active'), `${name}: badge ${width}x${height}`);
-                if (badge.textContent) assert(parseFloat(getComputedStyle(badge).paddingLeft) > height / 5, name + ': badge label touches the edge');
+                if (badge.textContent) {
+                    const { fontSize, paddingLeft } = getComputedStyle(badge);
+                    const font = parseFloat(fontSize);
+                    assert(height < bodyLine ? font > height / 2 : same(font, height / 2), `${name}: badge font ${fontSize} at ${height}px`);
+                    assert(parseFloat(paddingLeft) > height / 5, name + ': badge label touches the edge');
+                }
             }
             for (const sign of get('place').querySelectorAll('.icon, .spinner')) {
                 const { width, height, marginTop, marginBottom } = getComputedStyle(sign);
@@ -459,14 +465,16 @@ async function checkComponents() {
     assert(outlined.fill === 'none' && outlined.stroke === 'rgb(255, 0, 0)' && outlined.strokeWidth === '3px', 'Outlined icon lost its colors');
 
     // A spinner and a progress bar are drawn in the color of the text or of their type
+    app.html(app.span('Danger', { id: 'danger', style: { color: 'var(--danger)' } }));
+    const danger = getComputedStyle(get('danger')).color;
     app.html(app.div(app.spinner() + app.progress(40), { id: 'text-color', style: { color: 'rgb(1, 2, 3)' } }) + app.spinner({ type: 'danger' }) + app.progress(6.4, { id: 'bar', type: 'danger', max: 10 }));
     for (const value of ['0', '6.4']) {
         app.setVal('bar', value);
         assert(app.val('bar') === value, 'val() of a progress bar is not the string ' + value);
     }
     for (const el of get('text-color').children) assert(getComputedStyle(el).color === 'rgb(1, 2, 3)', el.className + ' has a color of its own');
-    assert(getComputedStyle(document.querySelector('.spinner-danger')).borderTopColor === 'rgb(224, 49, 49)', 'Spinner lost its type color');
-    assert(getComputedStyle(get('bar')).color === 'rgb(224, 49, 49)' && get('bar').offsetHeight === 8 && get('bar').position === 0.64, 'Progress bar');
+    assert(getComputedStyle(document.querySelector('.spinner-danger')).borderTopColor === danger, 'Spinner lost its type color');
+    assert(getComputedStyle(get('bar')).color === danger && get('bar').offsetHeight === 8 && get('bar').position === 0.64, 'Progress bar');
     app.setVal('bar', '7');
     assert(get('bar').position === 0.7, 'Progress bar did not move');
 
@@ -530,7 +538,7 @@ async function checkComponents() {
 
     // Ghost buttons keep their type, signs drawn with color alone keep it in forced colors or follow the text
     app.html(app.button('Text', { id: 'ghost', type: 'danger', className: 'btn-ghost' }) + app.div(app.badge('') + app.spinner() + app.progress(1), { id: 'signs' }));
-    assert(getComputedStyle(get('ghost')).color === 'rgb(224, 49, 49)', 'Ghost button lost its type color');
+    assert(getComputedStyle(get('ghost')).color === danger, 'Ghost button lost its type color');
     for (const el of get('signs').children) assert(getComputedStyle(el).forcedColorAdjust === 'preserve-parent-color', el.className + ' is invisible in forced colors');
 
     // Hidden through the DOM a dialog frees the page and keeps its content
@@ -590,8 +598,19 @@ async function checkComponents() {
         for (const el of get('labels').querySelectorAll('.badge, .btn, a')) assert(whole(el), name + ' broke ' + el.textContent);
     }
 
-    app.html(app.alert(app.div('Text'), { id: 'alert', type: 'danger' }));
-    assert(getComputedStyle(get('alert').firstChild).color === getComputedStyle(get('alert')).color, 'Markup lost the alert color');
+    // A badge takes its colors from the alert, a status dot keeps the solid color
+    for (const theme of ['dark', 'light']) {
+        app.toggleTheme(theme);
+        for (const type of ['primary', 'success', 'warning', 'danger']) {
+            app.html(app.alert(app.div('Text'), { id: 'alert', type }) + app.badge('8', { id: 'badge', type }) + app.badge('', { id: 'dot', type }));
+            const alert = getComputedStyle(get('alert'));
+            const label = getComputedStyle(get('badge'));
+            const dot = getComputedStyle(get('dot'));
+            assert(getComputedStyle(get('alert').firstChild).color === alert.color, 'Markup lost the alert color');
+            assert(label.color === alert.color && label.backgroundColor === alert.backgroundColor && label.boxShadow.includes('inset'), `${theme}: ${type} badge`);
+            assert(dot.backgroundColor === alert.borderTopColor && dot.boxShadow === 'none', `${theme}: ${type} dot`);
+        }
+    }
 
     const section = document.querySelector('.sidebar-section');
     const start = el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft);

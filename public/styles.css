@@ -2,21 +2,21 @@
 :root {
     color-scheme: light;
     /* Core color palette - minimal set */
-    --primary: #7778ed; /* #3993e1 */
-    --success: #3f9e51;
-    --danger: #e04346;
-    --warning: #e68d2d;
+    --primary: #6669cc;
+    --success: #238c5b;
+    --danger: #dc3648;
+    --warning: #d96a38;
     --shadow-color: black;
 
     /* Light theme colors */
-    --bg: #fafafa;
-    --surface: color-mix(in srgb, var(--bg), black 4%);
-    --bg-secondary: color-mix(in srgb, var(--bg), black 8%);
-    --surface-secondary: color-mix(in srgb, var(--bg), black 12%);
-    --border: color-mix(in srgb, var(--bg), black 12%);
-    --text: #1e1e1e;
-    --text-secondary: #505050;
-    --text-muted: #8c8c8c;
+    --bg: #f5f6fb;
+    --surface: #ffffff;
+    --bg-secondary: color-mix(in srgb, var(--surface), black 6%);
+    --surface-secondary: color-mix(in srgb, var(--surface), black 10%);
+    --border: color-mix(in srgb, var(--surface), black 16%);
+    --text: #222538;
+    --text-secondary: #52586d;
+    --text-muted: #6c7389;
 
     /* Semantic colors for light theme */
     --primary-bg: color-mix(in srgb, var(--primary) 33%, white);
@@ -62,31 +62,31 @@
     /* Core colors remain the same */
 
     /* Dark theme base colors */
-    --bg: #1e1e1e;
-    --surface: color-mix(in srgb, var(--bg), white 6%);
-    --bg-secondary: color-mix(in srgb, var(--bg), white 12%);
-    --surface-secondary: color-mix(in srgb, var(--bg), white 18%);
-    --border: color-mix(in srgb, var(--bg), white 18%);
-    --text: #fefefe;
-    --text-secondary: #b0b0b0;
-    --text-muted: #737373;
+    --bg: #191c25;
+    --surface: #242836;
+    --bg-secondary: color-mix(in srgb, var(--surface), white 7%);
+    --surface-secondary: color-mix(in srgb, var(--surface), white 12%);
+    --border: color-mix(in srgb, var(--surface), white 19%);
+    --text: #f4f6ff;
+    --text-secondary: #c2c8dd;
+    --text-muted: #9ca4bc;
 
     /* Semantic colors for dark theme */
     --primary-bg: color-mix(in srgb, var(--primary) 33%, black);
     --primary-border: var(--primary);
-    --primary-text: color-mix(in srgb, var(--primary) 66%, white);
+    --primary-text: color-mix(in srgb, var(--primary) 52%, white);
 
     --success-bg: color-mix(in srgb, var(--success) 33%, black);
     --success-border: var(--success);
-    --success-text: color-mix(in srgb, var(--success) 66%, white);
+    --success-text: color-mix(in srgb, var(--success) 52%, white);
 
     --warning-bg: color-mix(in srgb, var(--warning) 33%, black);
     --warning-border: var(--warning);
-    --warning-text: color-mix(in srgb, var(--warning) 66%, white);
+    --warning-text: color-mix(in srgb, var(--warning) 52%, white);
 
     --danger-bg: color-mix(in srgb, var(--danger) 33%, black);
     --danger-border: var(--danger);
-    --danger-text: color-mix(in srgb, var(--danger) 66%, white);
+    --danger-text: color-mix(in srgb, var(--danger) 52%, white);
 
     /* Stripe */
     --stripe: rgba(255, 255, 255, 0.02);
@@ -272,6 +272,8 @@ a:where(:not(.nav-item, .sidebar-item)):hover { text-decoration-thickness: 2px; 
     color: var(--primary);
     padding: var(--space-s) var(--space-m);
 }
+
+:where([data-theme='dark']) :is(.nav-brand, .sidebar-brand) { color: var(--primary-text); }
 
 /* Under a brand in the navigation bar it is a title of the menu, not a second logo */
 :where([data-layout='nav-sidebar']:has(.nav-brand:not(:empty))) .sidebar-brand {
@@ -671,7 +673,8 @@ ol {
     padding-inline: calc((1lh - 1ch) / 2);
     vertical-align: top;
     text-align: center;
-    font-size: calc(0.5rem + 1lh / 6); /* 12 px in body text. Follows the line, Safari caches lh by font size */
+    /* Half the line, shrinking more slowly below body size. Safari caches lh by font size. */
+    font-size: max(0.5lh, 0.5rem + 1lh / 6);
     font-weight: 600;
     line-height: max(1lh, 1.3em); /* The parent's line, more for a larger font of its own */
     letter-spacing: normal;
@@ -691,14 +694,15 @@ ol {
     background: var(--text-muted);
 }
 
-.badge-primary,
-.badge-success,
-.badge-danger,
-.badge-warning { color: white; }
-.badge-primary { background: var(--primary); }
-.badge-success { background: var(--success); }
-.badge-danger { background: var(--danger); }
-.badge-warning { background: var(--warning); }
+.badge-primary:empty { background: var(--primary); }
+.badge-success:empty { background: var(--success); }
+.badge-warning:empty { background: var(--warning); }
+.badge-danger:empty { background: var(--danger); }
+
+/* An inset border keeps the badge as tall as the line */
+:is(.badge-primary, .badge-success, .badge-warning, .badge-danger):where(:not(:empty)) {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--notification-border) 65%, transparent);
+}
 
 /* === Code === */
 .code,
@@ -843,7 +847,8 @@ pre code {
     background-image: var(--hover-image);
 }
 
-/* Notification variants using CSS variables */
+/* Badges, alerts and toasts share the colors of their type */
+.badge-primary,
 .alert-primary,
 .toast-primary {
     --notification-border: var(--primary-border);
@@ -851,6 +856,7 @@ pre code {
     color: var(--primary-text);
 }
 
+.badge-success,
 .alert-success,
 .toast-success {
     --notification-border: var(--success-border);
@@ -858,6 +864,7 @@ pre code {
     color: var(--success-text);
 }
 
+.badge-warning,
 .alert-warning,
 .toast-warning {
     --notification-border: var(--warning-border);
@@ -865,6 +872,7 @@ pre code {
     color: var(--warning-text);
 }
 
+.badge-danger,
 .alert-danger,
 .toast-danger {
     --notification-border: var(--danger-border);
@@ -1093,6 +1101,14 @@ body:has(.modal[open]) { overflow: hidden; }
 .spinner-success, .progress-success, .btn-ghost.btn-success { color: var(--success); }
 .spinner-warning, .progress-warning, .btn-ghost.btn-warning { color: var(--warning); }
 .spinner-danger, .progress-danger, .btn-ghost.btn-danger { color: var(--danger); }
+
+/* Text on a dark surface uses the lighter shade of its type */
+:where([data-theme='dark']) {
+    .tab.active, .nav-item-primary, .sidebar-item-primary, .btn-ghost.btn-primary { color: var(--primary-text); }
+    .nav-item-success, .sidebar-item-success, .btn-ghost.btn-success { color: var(--success-text); }
+    .nav-item-warning, .sidebar-item-warning, .btn-ghost.btn-warning { color: var(--warning-text); }
+    .nav-item-danger, .sidebar-item-danger, .btn-ghost.btn-danger { color: var(--danger-text); }
+}
 
 /* ──────────────────────────────────────────
    Component-Specific Utilities
