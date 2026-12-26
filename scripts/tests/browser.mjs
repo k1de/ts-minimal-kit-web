@@ -598,16 +598,23 @@ async function checkComponents() {
         for (const el of get('labels').querySelectorAll('.badge, .btn, a')) assert(whole(el), name + ' broke ' + el.textContent);
     }
 
-    // A badge takes its colors from the alert, a status dot keeps the solid color
+    // Both badge styles take their colors from the alert. A status dot stays solid.
     for (const theme of ['dark', 'light']) {
         app.toggleTheme(theme);
+        app.html(app.badge('8', { id: 'plain', hollow: true }));
+        const plain = getComputedStyle(get('plain'));
+        assert(plain.backgroundColor === 'rgba(0, 0, 0, 0)' && plain.boxShadow.includes(plain.color), `${theme}: default hollow badge`);
         for (const type of ['primary', 'success', 'warning', 'danger']) {
-            app.html(app.alert(app.div('Text'), { id: 'alert', type }) + app.badge('8', { id: 'badge', type }) + app.badge('', { id: 'dot', type }));
+            app.html(app.alert(app.div('Text'), { id: 'alert', type }) + app.badge('8', { id: 'badge', type }) +
+                app.badge('8', { id: 'hollow', type, hollow: true }) + app.badge('', { id: 'dot', type, hollow: true }));
             const alert = getComputedStyle(get('alert'));
             const label = getComputedStyle(get('badge'));
+            const hollow = getComputedStyle(get('hollow'));
             const dot = getComputedStyle(get('dot'));
             assert(getComputedStyle(get('alert').firstChild).color === alert.color, 'Markup lost the alert color');
             assert(label.color === alert.color && label.backgroundColor === alert.backgroundColor && label.boxShadow.includes('inset'), `${theme}: ${type} badge`);
+            assert(hollow.color === label.color && hollow.backgroundColor === 'rgba(0, 0, 0, 0)' && hollow.boxShadow.includes(alert.borderTopColor), `${theme}: ${type} hollow badge`);
+            assert(hollow.width === label.width && hollow.height === label.height, `${type}: hollow badge changed size`);
             assert(dot.backgroundColor === alert.borderTopColor && dot.boxShadow === 'none', `${theme}: ${type} dot`);
         }
     }

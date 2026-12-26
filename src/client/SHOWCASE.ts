@@ -461,7 +461,11 @@ class ShowcaseApp extends ClientApp {
     private showBadges(): void {
         this.intro('Badges', 'Small status indicators.');
 
-        this.section('Badge Variants', this.flex(this.variants.map(({ label, type }) => this.badge(label, { type }))));
+        const badges = (hollow = false) => this.flex(this.variants.map(({ label, type }) => this.badge(label, { type, hollow })));
+        this.section('Badge Variants',
+            badges() + badges(true) +
+            this.source("this.badge('Success', { type: 'success', hollow: true });")
+        );
 
         this.section('Badges in Context',
             this.text('A badge is as tall as the line of text around it.') +

@@ -273,6 +273,7 @@ this.dropdown(
 
 // Badges
 this.badge('Active', { type: 'success' });
+this.badge('Pending', { type: 'warning', hollow: true }); // No fill
 this.badge('', { type: 'success' }); // A status dot
 
 // Alerts

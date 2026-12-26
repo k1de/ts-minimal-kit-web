@@ -442,6 +442,7 @@ interface TextareaOptions extends TextInputBaseOptions {
 /** Badge options */
 interface BadgeOptions extends BaseOptions {
     type?: NotificationType;
+    hollow?: boolean;
 }
 
 /** Button options */
@@ -1440,10 +1441,11 @@ class ClientApp {
 
     /** Create a badge */
     badge(text: string, options: BadgeOptions = {}): string {
-        const { type, ...baseOptions } = options;
+        const { type, hollow, ...baseOptions } = options;
         const normalizedOptions = this.normalizeOptions(baseOptions);
         this.processEvent(normalizedOptions, 'badge');
-        const attrs = this.buildAttrs(normalizedOptions, this.typeClass('badge', type));
+        const typeClass = this.typeClass('badge', type);
+        const attrs = this.buildAttrs(normalizedOptions, hollow ? `${typeClass} badge-hollow` : typeClass);
         return `<span${attrs}>${text}</span>`;
     }
 

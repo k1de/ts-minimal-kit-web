@@ -664,6 +664,7 @@ ol {
 /* === Badge === */
 /* As tall as the text line around it, so it never stretches one. A single digit makes a circle. */
 .badge {
+    --notification-border: var(--text-secondary);
     display: inline-block;
     flex-shrink: 0;
     width: fit-content;
@@ -878,6 +879,11 @@ pre code {
     --notification-border: var(--danger-border);
     background: var(--danger-bg);
     color: var(--danger-text);
+}
+
+.badge-hollow:where(:not(:empty)) {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--notification-border);
 }
 
 /* Markup inside keeps the notification color */

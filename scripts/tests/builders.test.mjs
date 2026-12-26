@@ -178,6 +178,12 @@ test('type adds one styled class, no type is the same as default', () => {
     assert.doesNotMatch(css, /-default\b/);
 });
 
+test('a hollow badge keeps its type and own classes', () => {
+    assert.equal(build('badge', { hollow: false }), build('badge'));
+    const [{ attrs }] = parse(build('badge', { type: 'success', hollow: true, className: 'extra' }));
+    assert.deepEqual(attrs, { class: 'badge badge-success badge-hollow extra' });
+});
+
 test('icons stand in one group each and are hidden from assistive technology until they get a name', () => {
     const groups = Object.values(iconGroups).flatMap(Object.keys);
     assert.deepEqual(Object.keys(icons), groups, 'An icon is missing or stands in two groups');
